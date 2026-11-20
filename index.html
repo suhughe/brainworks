@@ -1175,6 +1175,11 @@ const SIGHT = {
   third:'about better bring carry clean cut done draw drink eight fall far full got grow hold hot hurt if keep kind laugh light long much myself never only own pick seven shall show six small start ten today together try warm'.split(' ')
 };
 const SIGHT_BY_GRADE = g => g===0 ? [...SIGHT.pre, ...SIGHT.primer] : g===1 ? [...SIGHT.primer, ...SIGHT.first] : g===2 ? [...SIGHT.first, ...SIGHT.second] : [...SIGHT.second, ...SIGHT.third];
+/* K-1: the Dolch lists step up with the level. Level 3 is the usual list for the grade. */
+const SIGHT_LEVELS = [SIGHT.pre, SIGHT.primer, SIGHT.first, SIGHT.second];
+const SIGHT_FOR = g => { if(g>1) return SIGHT_BY_GRADE(g); const r=RK(); return r<=2 ? SIGHT_LEVELS[g] : r===3 ? SIGHT_BY_GRADE(g) : [...SIGHT_LEVELS[g+1], ...SIGHT_LEVELS[g+2]]; };
+/* K-1: shorter words to clap at low levels, longer ones at high levels */
+const SYL_OK = g => { if(g>=2) return x=>true; const r=RK(); const lo = r>=4 ? 2 : 1; const hi = r>=4 ? 4 : r===3 ? (g===0?3:4) : (g===0?2:3); return x => x[1]>=lo && x[1]<=hi; };
 const PICWORDS = [['\ud83d\udc31','cat'],['\ud83d\udc36','dog'],['\u2600\ufe0f','sun'],['\ud83c\udf4e','apple'],['\ud83d\udc1f','fish'],['\ud83c\udf33','tree'],['\ud83d\ude97','car'],['\ud83c\udfe0','house'],['\ud83d\udc37','pig'],['\ud83d\udc38','frog'],['\ud83c\udf1f','star'],['\ud83d\udc1d','bee'],['\ud83c\udf82','cake'],['\ud83d\udc2e','cow'],['\ud83d\udea2','boat'],['\ud83d\udc0d','snake'],['\ud83e\udd5a','egg'],['\ud83c\udf3b','flower'],['\ud83d\udc1b','bug'],['\ud83d\udcda','book'],['\ud83c\udf19','moon'],['\ud83d\udc00','mouse'],['\ud83e\udd8b','butterfly'],['\ud83c\udf4c','banana']];
 
 const R = {};
@@ -1190,11 +1195,11 @@ R.rhyme = () => { const r=pick(RHYME); const ans=pick(r[1]);
   return prob('Rhyming', `Which word rhymes with “${r[0]}”?`, mc(ans, r[2]), 'Rhyming words end with the same sound.', `“${ans}” rhymes with “${r[0]}”.`); };
 R.letter = () => { const w=pick(LETTER); const ds=shuffle(LETTER.filter(x=>x[1]!==w[1])).slice(0,3).map(x=>x[1]);
   return prob('Letter sounds', `What letter does “${w[0]}” start with?`, mc(w[1], ds), `Say “${w[0]}” slowly and listen to the first sound.`, `“${w[0]}” starts with ${w[1]}.`); };
-R.syllables = (g) => { const words = g<=2 ? SYL_K2.filter(x=>g>=1 || x[1]<=3) : [['computer',3],['dictionary',4],['music',2],['watermelon',4],['strength',1],['volcano',3],['imagination',5]]; const w=pick(words);
+R.syllables = (g) => { const words = g<=2 ? SYL_K2.filter(SYL_OK(g)) : [['computer',3],['dictionary',4],['music',2],['watermelon',4],['strength',1],['volcano',3],['imagination',5]]; const w=pick(words);
   return prob('Syllables', `How many syllables are in “${w[0]}”?`, num(w[1]), 'Clap once for each beat as you say the word.', `“${w[0]}” has ${w[1]} syllable${w[1]>1?'s':''}.`); };
-R.sightHear = (g) => { const list=SIGHT_BY_GRADE(g); const w=pick(list); const ds=shuffle(list.filter(x=>x!==w)).slice(0,3);
+R.sightHear = (g) => { const list=SIGHT_FOR(g); const w=pick(list); const ds=shuffle(list.filter(x=>x!==w)).slice(0,3);
   return prob('Sight words', `\ud83d\udd0a Tap the word you hear.\n(Tap the speaker to hear it again.)`, mc(w, ds), `Listen for the first sound. The word is “${w}”.`, `The word was “${w}”.`, {say:w, sayWord:w, listen:true, noChoices:true, k:w}); };
-R.sightSpell = (g) => { const list=SIGHT_BY_GRADE(g).filter(w=>w.length>=3 && (g>2 || /^[a-z]+$/.test(w))); const w=pick(list); let s=w; for(let i=0;i<6 && s===w;i++) s=shuffle(w.split('')).join('');
+R.sightSpell = (g) => { const list=SIGHT_FOR(g).filter(w=>w.length>=3 && (g>2 || /^[a-z]+$/.test(w))); const w=pick(list); let s=w; for(let i=0;i<6 && s===w;i++) s=shuffle(w.split('')).join(''); if(s===w) s=w.slice(1)+w[0];
   if(g<=2) return prob('Sight words', 'Tap the letters to spell the word you hear.', txt(w), `It starts with “${w[0]}”.`, `The word is “${w}”.`, {say:w, sayWord:w, listen:true, spell:true, tiles:s.split(''), k:w});
   return prob('Sight words', `Unscramble these letters to spell a word:\n${s.split('').join('  ')}`, txt(w), `It starts with “${w[0]}”.`, `The word is “${w}”.`, {say:w, giant:false}); };
 R.matchPic = () => { const ps=shuffle(PICWORDS).slice(0,4); return prob('Matching', 'Match each picture to its word.', {type:'match', pairs:ps.map(x=>[x[0],x[1]]), answer:'done'}, 'Say the word for each picture.', 'All matched!'); };
@@ -1206,7 +1211,7 @@ R.spell = (g) => {
   let w, sent='';
   let mine=[]; try{ if(who()!=='Guest') mine=kidDefaults(who()).spell||[]; }catch(e){}
   if(mine.length && Math.random()<0.7){ w=pick(mine); }
-  else { let gg=Math.min(g,6); try{ if(kidDefaults(who()).level==='gentle' && gg>0 && Math.random()<0.4) gg--; }catch(e){} const it=pick(SPELL[gg]); w=it[0]; sent=it[1]; }
+  else { let gg=Math.min(g,6); if(g<=1){ const r=RK(); if(r>=4 && Math.random()<0.5) gg++; else if(r<=1 && gg>0 && Math.random()<0.5) gg--; } else { try{ if(kidDefaults(who()).level==='gentle' && gg>0 && Math.random()<0.4) gg--; }catch(e){} } const it=pick(SPELL[gg]); w=it[0]; sent=it[1]; }
   const say = sent ? `${w}. ${sent} ${w}.` : `${w}. ${w}.`;
   if(g<=2 && /^[a-z]+$/.test(w) && w.length<=9) return prob('Spelling', '🔊 Tap the letters to spell the word you hear.\n(Tap 🔊 to hear it again.)', txt(w), `It starts with “${w[0]}” and has ${w.length} letters.`, `It is spelled ${w.split('').join('-')}.`, {listen:true, say, spell:true, sayWord:w, tiles:tilesFor(w, g===0?0:(w.length<=4?2:1)), k:w});
   return prob('Spelling', '🔊 Spell the word you hear.\n(Tap 🔊 to hear it again.)', txt(w), `It starts with “${w[0]}” and has ${w.length} letters.`, `It is spelled ${w.split('').join('-')}.`, {listen:true, say, spell:true, sayWord:w});
@@ -2472,7 +2477,7 @@ const ENCOURAGE=['Not quite.','Not this time.','Close, but not yet.','Nope — l
 /* ---------- level-up nudge & limits ---------- */
 function readyToLevelUp(name, sub, g){ if(g>=9) return false; const m=data.topics[`${name}|${sub}:${g}`]; if(!m) return false; let r=0,t=0; Object.values(m).forEach(x=>{ r+=x.right; t+=x.total; }); return t>=30 && r/t>=0.9; }
 function renderNudge(){ const n=$('#nudge'); n.hidden=true; if(prefs.subject==='mix') return; const key=`${prefs.subject}:${prefs.grade}`; const done=(data.nudged[who()]||[]).includes(key);
-  if(!done && readyToLevelUp(who(), prefs.subject, prefs.grade)){ n.hidden=false; $('#nudgeTitle').textContent=`${who()} is crushing grade ${GRADE_LABEL(prefs.grade)} ${SUBJECTS[prefs.subject].label.toLowerCase()}`; $('#nudgeText').textContent=`90%+ over the last 30 questions. Try grade ${GRADE_LABEL(prefs.grade+1)} for a stretch?`; } }
+  if(!done && readyToLevelUp(who(), prefs.subject, prefs.grade)){ n.hidden=false; $('#nudgeTitle').textContent=`${who()} is crushing grade ${GRADE_LABEL(prefs.grade)} ${SUBJECTS[prefs.subject].label.toLowerCase()}`; const km=kidModeActive(); $('#nudgeText').textContent = km ? `90% or better on 30+ questions. Ask a grown-up about trying grade ${GRADE_LABEL(prefs.grade+1)}.` : `90% or better on 30+ questions. Try grade ${GRADE_LABEL(prefs.grade+1)} for a stretch?`; $('#nudgeGo').hidden=km; $('#nudgeNo').textContent=km?'OK':'Later'; } }
 $('#nudgeGo').onclick=()=>{ (data.nudged[who()]||(data.nudged[who()]=[])).push(`${prefs.subject}:${prefs.grade}`); store.save(data); prefs.grade=Math.min(9,prefs.grade+1); prefs.focus='all'; persist(); renderHome(); };
 $('#nudgeNo').onclick=()=>{ (data.nudged[who()]||(data.nudged[who()]=[])).push(`${prefs.subject}:${prefs.grade}`); store.save(data); renderHome(); };
 function capReached(){ return data.cap>0 && todayCount(who())>=data.cap; }
@@ -2678,7 +2683,10 @@ function rungOf(sub, topic){ const all=data.rungs[who()]||(data.rungs[who()]={})
   if(!r){ r=all[k]={r:rungStart(), h:[], nh:[], t:Date.now()}; }
   if(Date.now()-r.t > 21*DAY && r.r>1){ r.r--; r.h=[]; r.nh=[]; r.t=Date.now(); }
   return r; }
-function pickRung(sub, topic){ if(sub==='math'||sub==='stem'||sub==='science') return rungFor(sub, topic); const lvl=(kidDefaults(who()).level)||'standard'; return lvl==='gentle'?2:lvl==='challenge'?4:3; }
+/* K-1 reading topics that have easier and harder versions; only these get a level */
+const READ_LADDER = [['Letters','Beginning sounds','Ending sounds','Books and print','Word building','Sight words','Spelling','Syllables'], ['ABC order','Word building','More than one','Sight words','Spelling','Syllables']];
+const laddered = (sub, topic) => sub==='math'||sub==='stem'||sub==='science'||(sub==='reading' && prefs.grade<=1 && (READ_LADDER[+prefs.grade]||[]).includes(topic));
+function pickRung(sub, topic){ if(laddered(sub, topic)) return rungFor(sub, topic); const lvl=(kidDefaults(who()).level)||'standard'; return lvl==='gentle'?2:lvl==='challenge'?4:3; }
 function rungFor(sub, topic){ const r=rungOf(sub,topic); const stretch = Math.random()<0.25 && r.r<rungCeiling(); return Math.min(rungCeiling(), r.r + (stretch?1:0)); }
 function recordRung(sub, topic, ok, usedHint){ if(!data.rungs) data.rungs={}; const r=rungOf(sub,topic); r.t=Date.now(); r.h.push(ok?1:0); r.nh.push(ok&&!usedHint?1:0); if(r.h.length>5){ r.h.shift(); r.nh.shift(); }
   const last5=r.h.slice(-5), last3=r.h.slice(-3), last3nh=r.nh.slice(-3);
@@ -2731,7 +2739,7 @@ function nextProblem(){
   $('#sInfo').textContent = m==='quiz' ? `Grade ${GRADE_LABEL(prefs.grade)} quiz, question ${session.idx+1} of ${session.total}` : m==='review' ? `Question ${session.idx+1} of ${session.total}` : m==='sprint' ? `${session.correct} right so far` : `Grade ${GRADE_LABEL(prefs.grade)} practice, ${session.correct} of ${session.done} right`;
   $('#progressBar').style.width = (m==='quiz'||m==='review') ? `${session.idx/session.total*100}%` : m==='sprint' ? '100%' : `${Math.min(100,(session.done%10)*10)}%`;
   buddyShow();
-  { const rr=(!p.review && session.mode!=='sprint' && (subOf(p)==='math'||subOf(p)==='stem'||subOf(p)==='science')) ? rungOf(subOf(p), p.topic).r : 0; p.rung=rr;
+  { const rr=(!p.review && session.mode!=='sprint' && laddered(subOf(p), p.topic)) ? rungOf(subOf(p), p.topic).r : 0; p.rung=rr;
     $('#qTopic').textContent = (p.review ? '↻ Review · ' : '') + (prefs.subject==='mix' && p.sub && !p.review ? SUBJECTS[p.sub].label.split(' ')[0]+' · ' : '') + p.topic + (rr?` · level ${rr}`:''); }
   session.hintUsed=false;
   const src=$('#qSource'); if(p.src){ src.hidden=false; src.textContent=`Source: ${p.src}`; } else src.hidden=true;
@@ -3035,6 +3043,7 @@ function renderParent(){
       <div class="stats"><div class="stat"><b>${s.today}</b><span>today</span></div><div class="stat"><b>${s.week}</b><span>7 days</span></div><div class="stat"><b>${s.acc}%</b><span>accuracy</span></div><div class="stat"><b>${s.total}</b><span>answered</span></div><div class="stat"><b>${s.due}</b><span>to review</span></div></div>
       <div class="week">${days.join('')}</div><div class="weeklbl">${[-6,-5,-4,-3,-2,-1,0].map(i=>{ const d=new Date(); d.setDate(d.getDate()+i); return `<span>${['S','M','T','W','T','F','S'][d.getDay()]}</span>`; }).join('')}</div>
       <div class="small" style="margin:8px 0 4px"><b>Levels:</b> ${(()=>{ const R=data.rungs[n]||{}; const e=Object.entries(R).filter(([k,v])=>v.h.length||v.r!==2).sort((a,b)=>b[1].r-a[1].r).slice(0,6); return e.length? e.map(([k,v])=>`${k.split(':')[1]} ${v.r}/5`).join(' · ') : 'not started'; })()}</div>
+      ${(()=>{ const g=kidDefaults(n).grade; const up=CORE_SUBJECTS.filter(k=>readyToLevelUp(n,k,g)).map(k=>SUBJECTS[k].label.split(' ')[0]); return up.length ? `<div class="small" style="margin:8px 0 4px"><b>Ready for more:</b> ${up.join(', ')} at 90% or better in grade ${GRADE_LABEL(g)}. Raise the grade in Setup when you agree.</div>` : ''; })()}
       <div class="small" style="margin:8px 0 4px"><b>Weak spots:</b> ${s.weak.length ? s.weak.slice(0,6).map(w=>`${w.t} (${SUBJECTS[w.sub].label.split(' ')[0]} ${GRADE_LABEL(w.g)}, ${w.pct}%)`).join(' · ') : 'none yet'}</div>
       <div class="small" style="margin:0 0 4px"><b>Reading aloud:</b> ${(data.fluency[n]||[]).length ? (data.fluency[n].slice(-3).map(r=>r.wpm+' wpm').join(' · ')) : 'no timed readings yet'}</div>
       <div class="small"><b>Recent:</b> ${hist.length ? hist.map(h=>`${h.mode==='sprint'?h.right+' in 60s':Math.round(h.right/h.total*100)+'%'} ${h.mode==='review'?'review':SUBJECTS[h.sub].label.split(' ')[0]+' '+GRADE_LABEL(h.g)}`).join(' · ') : 'no quizzes yet'}</div>`;
@@ -3057,7 +3066,7 @@ function offlineText(){ const ios=/iPad|iPhone|iPod/.test(navigator.userAgent) |
   if(offlineState==='ready') return ['✈️ Ready for airplane mode', ios && !alone ? 'Saved for this Safari tab. On an iPad, also tap Share, then Add to Home Screen, and open the new icon once while online. The icon keeps its own saved copy.' : 'A copy is saved on this device. It opens with no internet.'];
   if(offlineState==='saving') return ['⏳ Saving a copy for airplane mode', 'Stay online for a few seconds while the app saves itself.'];
   return ['🌐 This link needs internet', 'This address cannot open without internet. For airplane mode, host the app on GitHub Pages and add it to the Home Screen, or use Download app and open the saved file.']; }
-const APP_VERSION='November 20, 2026';
+const APP_VERSION='November 20, 2026 (update 2)';
 function renderOffline(){ try{ const [t,d]=offlineText(); const f=$('#footNote'); if(f) f.textContent=`${t}. Scores save on this device.`; const n=$('#offlineNote'); if(n) n.textContent=`${t}. ${d} App version: ${APP_VERSION}.`; const tag=$('#offlineTag'); if(tag) tag.textContent=offlineState==='ready'||offlineState==='local'?'✈️ Ready':offlineState==='saving'?'⏳ Saving':'🌐 Online only'; const det=$('#offlineDetail'); if(det) det.textContent=`${d} App version: ${APP_VERSION}.`; }catch(e){} }
 if(SW_OK){ try{ checkOffline().then(renderOffline);
   navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(()=>{ let n=0; const tick=async()=>{ await checkOffline(); renderOffline(); if(offlineState!=='ready' && n++<40) setTimeout(tick,1500); }; tick(); }).catch(async()=>{ await checkOffline(); if(offlineState!=='ready') offlineState='online'; renderOffline(); }); }catch(e){ offlineState='online'; } }
