@@ -844,6 +844,18 @@ function prob(topic, prompt, ans, hint, explain, extra){
   return Object.assign({topic, prompt, hint, explain}, ans, extra||{});
 }
 function normalize(s){ return String(s).trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,'').replace(/^\+/,''); }
+/* A slope as [top, bottom] in lowest terms with the minus sign on top; a zero top gives [0, 1]. */
+function slopeParts(dy, dx){ const g=gcd(dy,dx)||1, sg=dx<0?-1:1; return [(sg*dy/g)||0, sg*dx/g]; }
+/* The value of a typed whole number, decimal, fraction (-3/4) or mixed number (1 1/2); NaN for anything else. */
+function fracVal(raw){ const s=String(raw).trim().replace(/[\u2212\u2013\u2014]/g,'-').replace(/^\+/,'');
+  let m=/^(-?)\s*(\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(s); if(m) return +m[4] ? (m[1]?-1:1)*(+m[2] + (+m[3])/(+m[4])) : NaN;
+  if(/\d\s+\d/.test(s)) return NaN; /* "1 2" is not 12 */
+  const t=s.replace(/\s+/g,''); m=/^(-?\d+)\/(-?\d+)$/.exec(t); if(m) return +m[2] ? (+m[1])/(+m[2]) : NaN;
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN; }
+/* Slope questions saved for review by an older version: put the answer in the usual form. */
+function fixSlope(p){ if(!p || p.type!=='text' || p.eq) return; const m=/^Find the slope between \((-?\d+), (-?\d+)\) and \((-?\d+), (-?\d+)\)\./.exec(p.prompt||''); if(!m) return;
+  const dy=m[4]-m[2], dx=m[3]-m[1]; if(!dx) return; const [top,bot]=slopeParts(dy,dx), ans=bot===1?String(top):top+'/'+bot, pn=v=>v<0?'('+v+')':String(v);
+  p.explain='('+m[4]+' − '+pn(+m[2])+') ÷ ('+m[3]+' − '+pn(+m[1])+') = '+pn(dy)+' ÷ '+pn(dx)+' = '+ans; p.answer=ans; p.eq=true; }
 function isRight(p, given){
   if(p.type==='match') return given==='done';
   if(p.type==='mc') return given===p.answer;
@@ -851,7 +863,9 @@ function isRight(p, given){
   const g = normalize(given), a = normalize(p.answer);
   if(p.set){ return g.split(',').map(x=>x.trim()).sort().join(',') === a.split(',').sort().join(','); }
   if(g===a) return true;
+  if(p.eq){ const gv=fracVal(given), av=fracVal(p.answer); return !isNaN(gv) && !isNaN(av) && Math.abs(gv-av) < 1e-9; }
   const gn = parseFloat(g.replace(/,/g,'')), an = parseFloat(a);
+  if(/\d[^\d.,]+\d/.test(a)) return false; /* an answer made of two numbers (3/4, 2:45, 7x+46) is not right when only its first number is typed */
   if(!isNaN(gn) && !isNaN(an) && /^-?[\d.]+$/.test(g)) return Math.abs(gn-an) < 0.001;
   return false;
 }
@@ -923,10 +937,9 @@ M.sqrt = () => { const n=rnd(2,scLo(10,20));
   return prob('Square roots', `√${n*n} = ?`, num(n), `What number times itself gives ${n*n}?`, `√${n*n} = ${n}`); };
 M.pyth = () => { const t=pick([[3,4,5],[5,12,13],[6,8,10],[8,15,17],[9,12,15],[7,24,25]]);
   return prob('Pythagorean theorem', `A right triangle has legs of ${t[0]} and ${t[1]}. How long is the hypotenuse?`, num(t[2]), 'a² + b² = c²', `${t[0]}² + ${t[1]}² = ${t[2]*t[2]}, so c = ${t[2]}`); };
-M.slope = () => { const x1=rnd(-5,5), y1=rnd(-5,5), dx=rnd(1,4)*pick([1,-1]), dy=rnd(-6,6); const g=gcd(dy,dx);
-  let ans = dx/g===1?String(dy/g): dx/g===-1?String(-dy/g): `${dy/g}/${dx/g}`;
-  if(dy===0) ans='0';
-  return prob('Slope', `Find the slope between (${x1}, ${y1}) and (${x1+dx}, ${y1+dy}).`, txt(ans), 'Slope = rise ÷ run = (y₂ − y₁) ÷ (x₂ − x₁).', `(${y1+dy} − ${y1}) ÷ (${x1+dx} − ${x1}) = ${dy}/${dx} = ${ans}`); };
+M.slope = () => { const x1=rnd(-5,5), y1=rnd(-5,5), dx=rnd(1,4)*pick([1,-1]), dy=rnd(-6,6); const [top,bot]=slopeParts(dy,dx);
+  const ans = bot===1 ? String(top) : `${top}/${bot}`; const pn = v => v<0 ? `(${v})` : String(v);
+  return prob('Slope', `Find the slope between (${x1}, ${y1}) and (${x1+dx}, ${y1+dy}).\n(a whole number or a fraction like 3/4)`, txt(ans,{eq:true}), 'Slope = rise ÷ run = (y₂ − y₁) ÷ (x₂ − x₁).', `(${y1+dy} − ${pn(y1)}) ÷ (${x1+dx} − ${pn(x1)}) = ${pn(dy)} ÷ ${pn(dx)} = ${ans}`); };
 M.area = () => { const w=rnd(2,sc(15)), h=rnd(2,sc(15)), q=pick(['area','perimeter']);
   return prob('Area & perimeter', `A rectangle is ${w} cm wide and ${h} cm tall. What is its ${q}?`, num(q==='area'?w*h:2*(w+h)), q==='area'?'Area = width × height':'Perimeter = add up all four sides', q==='area'?`${w} × ${h} = ${w*h} cm²`:`2 × (${w} + ${h}) = ${2*(w+h)} cm`); };
 M.triArea = () => { const b=rnd(2,sc(20)), h=rnd(2,sc(20));
@@ -2172,7 +2185,7 @@ function streak(name){ const d=data.daily[name]||{}; const goal=data.goal||10; l
 function reviewList(name){ return data.review[name]||(data.review[name]=[]); }
 function dueReviews(name, sub){ const now=Date.now(); return reviewList(name).filter(r=>r.due<=now && (!sub || r.sub===sub)); }
 function addReview(p){ const list=reviewList(who()); if(list.some(r=>r.p.prompt===p.prompt && (r.p.say||'')===(p.say||'') && (r.p.k||'')===(p.k||''))) return;
-  const copy={topic:p.topic,prompt:p.prompt,type:p.type,choices:p.choices,answer:p.answer,hint:p.hint,explain:p.explain,passage:p.passage,src:p.src,set:p.set,giant:p.giant,pairs:p.pairs,say:p.say,fig:p.fig,fact:p.fact,noChoices:p.noChoices,listen:p.listen,lang:p.lang,spell:p.spell,sayWord:p.sayWord,speech:p.speech,acc:p.acc,alts:p.alts,choiceLang:p.choiceLang,easy:p.easy,k:p.k,chtml:p.chtml,csay:p.csay,grid:p.grid,tiles:p.tiles,tap:p.tap,nocap:p.nocap,fallback:p.fallback};
+  const copy={topic:p.topic,prompt:p.prompt,type:p.type,choices:p.choices,answer:p.answer,hint:p.hint,explain:p.explain,passage:p.passage,src:p.src,set:p.set,giant:p.giant,pairs:p.pairs,say:p.say,fig:p.fig,fact:p.fact,noChoices:p.noChoices,listen:p.listen,lang:p.lang,spell:p.spell,sayWord:p.sayWord,speech:p.speech,acc:p.acc,alts:p.alts,choiceLang:p.choiceLang,easy:p.easy,k:p.k,chtml:p.chtml,csay:p.csay,grid:p.grid,tiles:p.tiles,tap:p.tap,nocap:p.nocap,fallback:p.fallback,eq:p.eq};
   list.push({p:copy, sub:subOf(p), grade:prefs.grade, stage:0, due:Date.now()+DAY}); if(list.length>200) list.splice(0, list.length-200); }
 
 /* ---------- stars, badges, effects ---------- */
@@ -2731,7 +2744,7 @@ function startSession(mode){
 function fmtTime(ms){ const s=Math.ceil(ms/1000); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
 function nextProblem(){
   let p; const r=session.queue.shift();
-  if(r){ p=Object.assign({}, r.p, {review:r, sub:r.sub}); if((r.sub!==prefs.subject && prefs.subject!=='mix') || r.grade!==prefs.grade) p.topic=`${r.p.topic} (${SUBJECTS[r.sub].label}, grade ${GRADE_LABEL(r.grade)})`; }
+  if(r){ fixSlope(r.p); p=Object.assign({}, r.p, {review:r, sub:r.sub}); if((r.sub!==prefs.subject && prefs.subject!=='mix') || r.grade!==prefs.grade) p.topic=`${r.p.topic} (${SUBJECTS[r.sub].label}, grade ${GRADE_LABEL(r.grade)})`; }
   else p=makeProblem(session.gens, session.seen);
   session.current=p; session.answered=false; session.selected=null; session.qStart=Date.now(); session.retry=false;
   if(data.breakMin>0 && !session.breakShown && Date.now()-session.start > data.breakMin*60000){ session.breakShown=true; const bn=$('#goalBanner'); bn.textContent=`☕ You’ve been at it ${data.breakMin} minutes — good time for a break.`; bn.className='banner on'; setTimeout(()=>bn.className='banner', 8000); }
@@ -3066,7 +3079,7 @@ function offlineText(){ const ios=/iPad|iPhone|iPod/.test(navigator.userAgent) |
   if(offlineState==='ready') return ['✈️ Ready for airplane mode', ios && !alone ? 'Saved for this Safari tab. On an iPad, also tap Share, then Add to Home Screen, and open the new icon once while online. The icon keeps its own saved copy.' : 'A copy is saved on this device. It opens with no internet.'];
   if(offlineState==='saving') return ['⏳ Saving a copy for airplane mode', 'Stay online for a few seconds while the app saves itself.'];
   return ['🌐 This link needs internet', 'This address cannot open without internet. For airplane mode, host the app on GitHub Pages and add it to the Home Screen, or use Download app and open the saved file.']; }
-const APP_VERSION='November 20, 2026 (update 2)';
+const APP_VERSION='December 17, 2026';
 function renderOffline(){ try{ const [t,d]=offlineText(); const f=$('#footNote'); if(f) f.textContent=`${t}. Scores save on this device.`; const n=$('#offlineNote'); if(n) n.textContent=`${t}. ${d} App version: ${APP_VERSION}.`; const tag=$('#offlineTag'); if(tag) tag.textContent=offlineState==='ready'||offlineState==='local'?'✈️ Ready':offlineState==='saving'?'⏳ Saving':'🌐 Online only'; const det=$('#offlineDetail'); if(det) det.textContent=`${d} App version: ${APP_VERSION}.`; }catch(e){} }
 if(SW_OK){ try{ checkOffline().then(renderOffline);
   navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(()=>{ let n=0; const tick=async()=>{ await checkOffline(); renderOffline(); if(offlineState!=='ready' && n++<40) setTimeout(tick,1500); }; tick(); }).catch(async()=>{ await checkOffline(); if(offlineState!=='ready') offlineState='online'; renderOffline(); }); }catch(e){ offlineState='online'; } }
