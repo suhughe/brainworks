@@ -1,0 +1,11 @@
+// Cloudflare setup for Brainworks.
+// Cloudflare reads this file each time the repo changes and publishes the app's files.
+// The app has no server code: Cloudflare only hands out the files, exactly as GitHub Pages does.
+// Which files are published is decided by .assetsignore, next to this file.
+{
+  "name": "brainworks",
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "directory": "./"
+  }
+}

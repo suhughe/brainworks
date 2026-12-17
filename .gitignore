@@ -1,0 +1,3 @@
+# Leftovers from Cloudflare's tools when someone tests on a computer. Never part of the app.
+.wrangler/
+node_modules/
