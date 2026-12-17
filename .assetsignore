@@ -1,0 +1,11 @@
+# Which files Cloudflare publishes for Brainworks (same rules as a .gitignore file).
+# Everything in the repo is left out, then the app's own files are let back in.
+# A new file the app needs (a picture, a second page) must be added to this list,
+# and to EXTRAS in sw.js so it is saved for airplane mode.
+*
+!index.html
+!sw.js
+!manifest.webmanifest
+!icon-192.png
+!icon-512.png
+!apple-touch-icon.png
