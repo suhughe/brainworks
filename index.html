@@ -86,7 +86,7 @@ h2{font-size:1.05rem;font-weight:800;margin:22px 0 8px}
 .fig svg{max-width:100%;height:auto}
 .choices{display:grid;gap:10px}
 .choice{text-align:left;padding:14px 16px;border-radius:14px;border:2px solid var(--line);background:var(--bg);font-size:1.1rem;font-weight:800;color:var(--ink);transition:border-color .1s}
-.choice[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.choice[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--accent);background:var(--soft);background:var(--soft);background:color-mix(in srgb,var(--accent) 14%,var(--card))}
 .choice.right{border-color:var(--ok);background:var(--soft);background:color-mix(in srgb,var(--ok) 18%,var(--card));color:var(--ok-ink)}
 .choice.wrong{border-color:var(--bad);background:var(--soft);background:color-mix(in srgb,var(--bad) 16%,var(--card));color:var(--bad-ink)}
 .ans{display:flex;gap:10px}
@@ -513,8 +513,6 @@ body.little #session .feedback{font-size:1.15rem}
     <button class="btn ghost" id="autoReadBtn" style="flex:1">🔊 Auto-read: off</button>
   </div>
   <div class="spacer"></div>
-  <button class="btn ghost full" id="autoNextBtn">⏭ Auto-next after correct answers: on</button>
-  <div class="spacer"></div>
   <button class="btn ghost full" id="easyBtn">Aa Easy-read text: off</button>
   <div class="spacer"></div>
   <div class="row">
@@ -673,6 +671,10 @@ body.little #session .feedback{font-size:1.15rem}
         <select id="kidModeSelect" class="pill"><option value="1">On</option><option value="0">Off</option></select></div>
       <div class="item"><div class="l">Number pad<span>Big keys instead of the phone keyboard</span></div>
         <select id="keypadSelect" class="pill"><option value="auto">Grades K–3</option><option value="on">Always</option><option value="off">Off</option></select></div>
+      <div class="item"><div class="l">Answering<span>Check on the first tap, or pick an answer and then tap Check</span></div>
+        <select id="confirmSelect" class="pill"><option value="0">One tap</option><option value="1">Tap + Check</option></select></div>
+      <div class="item"><div class="l">Next question<span>How long a right answer stays up. Wrong answers always wait for a tap.</span></div>
+        <select id="paceSelect" class="pill"><option value="0">Wait for tap</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="8">8 seconds</option></select></div>
       <div class="item"><div class="l">Mini-lessons<span>Short how-to when a topic is new</span></div>
         <select id="lessonSelect" class="pill"><option value="1">On</option><option value="0">Off</option></select></div>
       <div class="item"><div class="l">Change PIN</div><button class="pill" id="changePin">Change</button></div>
@@ -843,30 +845,43 @@ function txt(answer, extra){ return Object.assign({type:'text', answer:String(an
 function prob(topic, prompt, ans, hint, explain, extra){
   return Object.assign({topic, prompt, hint, explain}, ans, extra||{});
 }
-function normalize(s){ return String(s).trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,'').replace(/^\+/,''); }
-/* A slope as [top, bottom] in lowest terms with the minus sign on top; a zero top gives [0, 1]. */
-function slopeParts(dy, dx){ const g=gcd(dy,dx)||1, sg=dx<0?-1:1; return [(sg*dy/g)||0, sg*dx/g]; }
-/* The value of a typed whole number, decimal, fraction (-3/4) or mixed number (1 1/2); NaN for anything else. */
-function fracVal(raw){ const s=String(raw).trim().replace(/[\u2212\u2013\u2014]/g,'-').replace(/^\+/,'');
-  let m=/^(-?)\s*(\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(s); if(m) return +m[4] ? (m[1]?-1:1)*(+m[2] + (+m[3])/(+m[4])) : NaN;
+function normalize(s){ return String(s).trim().toLowerCase().replace(/[\u2212\u2013\u2014]/g,'-').replace(/[’‘]/g,"'").replace(/\s+/g,'').replace(/^\+/,''); }
+/* Reads a typed number the way people write one: 1,000   $3.75   50%   90°   x = 5   −4   1/2   2 1/2 */
+function parseNum(raw){
+  let s=String(raw).trim().toLowerCase().replace(/[\u2212\u2013\u2014]/g,'-').replace(/^[a-z]\s*=\s*/,'').replace(/^\+/,'');
+  s=s.replace(/^(-?)\s*\$\s*/,'$1').replace(/\s*(%|percent|\u00b0\s*[cf]?|degrees?)$/,'').trim();
+  let m=/^(-?)(\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(s); if(m && +m[4]) return (m[1]?-1:1)*(+m[2] + (+m[3])/(+m[4]));
   if(/\d\s+\d/.test(s)) return NaN; /* "1 2" is not 12 */
-  const t=s.replace(/\s+/g,''); m=/^(-?\d+)\/(-?\d+)$/.exec(t); if(m) return +m[2] ? (+m[1])/(+m[2]) : NaN;
-  return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN; }
-/* Slope questions saved for review by an older version: put the answer in the usual form. */
-function fixSlope(p){ if(!p || p.type!=='text' || p.eq) return; const m=/^Find the slope between \((-?\d+), (-?\d+)\) and \((-?\d+), (-?\d+)\)\./.exec(p.prompt||''); if(!m) return;
-  const dy=m[4]-m[2], dx=m[3]-m[1]; if(!dx) return; const [top,bot]=slopeParts(dy,dx), ans=bot===1?String(top):top+'/'+bot, pn=v=>v<0?'('+v+')':String(v);
-  p.explain='('+m[4]+' − '+pn(+m[2])+') ÷ ('+m[3]+' − '+pn(+m[1])+') = '+pn(dy)+' ÷ '+pn(dx)+' = '+ans; p.answer=ans; p.eq=true; }
+  s=s.replace(/\s+/g,'');
+  m=/^(-?\d+)\/(-?\d+)$/.exec(s); if(m && +m[2]) return (+m[1])/(+m[2]);
+  if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s=s.replace(/,/g,'');
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? parseFloat(s) : NaN;
+}
+/* Reads a typed line like 3x + 4, 4 + 3x or 3x − 4 as [how many x, the number alone]. */
+function linVal(raw){ const s=String(raw).toLowerCase().replace(/[\u2212\u2013\u2014]/g,'-').replace(/\s+/g,''); if(!/^[+-]?(\d+(\.\d+)?x?|x)([+-](\d+(\.\d+)?x?|x))*$/.test(s)) return null;
+  let a=0, b=0, na=0, nb=0; for(const t of s.match(/[+-]?(\d+(\.\d+)?x?|x)/g)){ const sg=t[0]==='-'?-1:1, body=t.replace(/^[+-]/,''); if(body.endsWith('x')){ na++; a+=sg*(body==='x'?1:parseFloat(body)); } else { nb++; b+=sg*parseFloat(body); } } return (na>1 || nb>1) ? null : [a,b]; /* more than one x term or loose number means it was not simplified */ }
+function slopeParts(dy, dx){ const g=gcd(dy,dx)||1, sg=dx<0?-1:1; return [(sg*dy/g)||0, sg*dx/g]; }
+/* Questions an older version saved for review can hold a wrong or too-strict answer. Put right what can be put right exactly. Safe to run any number of times. */
+function fixSaved(p){ if(!p) return; const q=String(p.prompt||''); let m;
+  if(p.type==='mc'){ if(q==='What kind of triangle is this?' && p.answer==='right' && Array.isArray(p.choices)) p.choices=p.choices.filter(c=>c!=='scalene'); return; }
+  if(p.type!=='text' && p.type!=='num') return;
+  if((m=/^Find the slope between \((-?\d+), (-?\d+)\) and \((-?\d+), (-?\d+)\)\./.exec(q))){ if(p.eq) return; const dy=m[4]-m[2], dx=m[3]-m[1]; if(!dx) return; const [top,bot]=slopeParts(dy,dx), ans=bot===1?String(top):top+'/'+bot, pn=v=>v<0?'('+v+')':String(v);
+    p.explain='('+m[4]+' − '+pn(+m[2])+') ÷ ('+m[3]+' − '+pn(+m[1])+') = '+pn(dy)+' ÷ '+pn(dx)+' = '+ans; p.answer=ans; p.eq=true; return; }
+  if(/What is the probability of picking red\? \(as a fraction\)/.test(q)){ p.eq=true; return; }
+  if((m=/^Expand(?: and simplify)?: (\d+)\(x \+ (\d+)\) [−-] (\d+)$/.exec(q))){ if(p.lin) return; const a=+m[1], k=a*m[2]-m[3]; p.answer = k===0 ? a+'x' : k>0 ? a+'x+'+k : a+'x-'+(-k); p.lin=true; if(k===0) p.explain=a+'x + '+(a*m[2])+' − '+m[3]+' = '+a+'x'; return; }
+  if((m=/^Round (\d+)(?:\.(\d+))? to the nearest (whole number|tenth|hundredth)\./.exec(q))){ const pl={'whole number':0,tenth:1,hundredth:2}[m[3]], fp=((m[2]||'')+'000').slice(0,3), v=(+m[1])*1000+(+fp), step=Math.pow(10,3-pl), ans=String(Math.floor((v+step/2)/step)/Math.pow(10,pl));
+    if(ans!==String(p.answer)){ p.answer=ans; p.explain=m[1]+(m[2]?'.'+m[2]:'')+' rounds to '+ans+'.'; } return; }
+}
 function isRight(p, given){
   if(p.type==='match') return given==='done';
   if(p.type==='mc') return given===p.answer;
   if(p.acc||p.alts){ const st=s=>normalize(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[¿¡.!?,]/g,''); return (p.alts||[p.answer]).some(a=>st(a)===st(given)); }
   const g = normalize(given), a = normalize(p.answer);
-  if(p.set){ return g.split(',').map(x=>x.trim()).sort().join(',') === a.split(',').sort().join(','); }
-  if(g===a) return true;
-  if(p.eq){ const gv=fracVal(given), av=fracVal(p.answer); return !isNaN(gv) && !isNaN(av) && Math.abs(gv-av) < 1e-9; }
-  const gn = parseFloat(g.replace(/,/g,'')), an = parseFloat(a);
-  if(/\d[^\d.,]+\d/.test(a)) return false; /* an answer made of two numbers (3/4, 2:45, 7x+46) is not right when only its first number is typed */
-  if(!isNaN(gn) && !isNaN(an) && /^-?[\d.]+$/.test(g)) return Math.abs(gn-an) < 0.001;
+  if(p.set){ const parts = s => [...new Set(String(s).toLowerCase().replace(/[\u2212\u2013\u2014]/g,'-').replace(/[a-z]\s*=\s*/g,' ').split(/[\s,;]+|and|or/).filter(Boolean).map(x=>String(parseNum(x))))].sort().join(','); return parts(given)===parts(p.answer); }
+  if(p.lin){ const gv=linVal(given), av=linVal(p.answer); return !!gv && !!av && Math.abs(gv[0]-av[0])<1e-9 && Math.abs(gv[1]-av[1])<1e-9; }
+  if(g===a && !(p.type==='num' && /\d\s+\d/.test(String(given).trim()))) return true;
+  /* an answer made of two numbers (3/4, 2:45, 3:1) is not right when only its first number is typed; equal values count only where the question allows them */
+  if(p.type==='num' || p.eq || /^-?[\d.]+$/.test(a)){ const gn=parseNum(given), av=parseNum(p.answer); return !isNaN(gn) && !isNaN(av) && Math.abs(gn-av) < (p.eq ? 1e-9 : 0.001); }
   return false;
 }
 
@@ -887,7 +902,7 @@ M.missing = (max) => { max=sc(max); const a=rnd(1,max), b=rnd(0,max-a);
 M.skip = () => { const step=pick(RK()<=2?[2,5,10]:RK()<=3?[2,5,10,3,4]:[3,4,6,7,8,9,25]), start=step*rnd(1,sc(4)); const seq=[0,1,2,3].map(i=>start+step*i);
   return prob('Skip counting', `${seq.join(', ')}, ?`, num(start+step*4), `Each number goes up by ${step}.`, `Next is ${start+step*4}.`, {fig:numberLine(Math.max(20,start+step*5), seq, seq.slice(0,3).map((v,i)=>[v,seq[i+1]]))}); };
 M.place = () => { const n=rnd(100,999), places=['ones','tens','hundreds'], i=rnd(0,2); const d=String(n).split('').reverse()[i];
-  return prob('Place value', `In the number ${n}, which digit is in the ${places[i]} place?`, mc(d, shuffle(String(n).split('').concat(numD(Number(d),2).map(String)))), `Ones is on the right, hundreds on the left.`, `The ${places[i]} digit of ${n} is ${d}.`); };
+  return prob('Place value', `In the number ${n}, which digit is in the ${places[i]} place?`, mc(d, String(n).split('').filter(x=>x!==d).concat(shuffle('0123456789'.split('')))), `Ones is on the right, hundreds on the left.`, `The ${places[i]} digit of ${n} is ${d}.`); };
 M.mult = (max) => { const lo=RK()<=1?1:2, hi=RK()<=2?Math.min(max,5):RK()<=3?max:RK()<=4?Math.max(max,12):Math.max(max,15); const a=rnd(lo,hi), b=rnd(2,hi);
   return prob('Multiplication', `${a} × ${b} = ?`, num(a*b), `${a} × ${b} is ${a} groups of ${b}.`, `${a} × ${b} = ${a*b}`, {fact:['×',a,b]}); };
 M.div = (max) => { const hi=RK()<=2?Math.min(max,5):RK()<=3?max:RK()<=4?Math.max(max,12):Math.max(max,15); const b=rnd(2,hi), q=rnd(2,hi);
@@ -908,11 +923,13 @@ M.cmpFrac = () => { const dm=scLo(4,12); const d1=rnd(2,dm); let d2=rnd(2,dm); i
 M.addFrac = () => { const d=rnd(3,scLo(5,16)), a=rnd(1,d-2), b=rnd(1,d-a-1); const s=a+b, g=gcd(s,d);
   return prob('Adding fractions', `${a}/${d} + ${b}/${d} = ? (simplest form)`, txt(`${s/g}/${d/g}`), 'Same denominator: add the tops, keep the bottom, then simplify.', `${a}/${d} + ${b}/${d} = ${s}/${d} = ${s/g}/${d/g}`); };
 M.simplify = () => { const g=rnd(2,scLo(3,9)), d=rnd(2,scLo(5,12)), n=rnd(1,d-1); const gg=gcd(n,d);
-  return prob('Simplifying fractions', `Simplify ${n*g}/${d*g}`, txt(`${n/gg}/${d/gg}`), `Both numbers can be divided by ${g}.`, `${n*g}/${d*g} = ${n/gg}/${d/gg}`); };
+  return prob('Simplifying fractions', `Simplify ${n*g}/${d*g}`, txt(`${n/gg}/${d/gg}`), `Both numbers can be divided by ${g*gg}.`, `${n*g}/${d*g} = ${n/gg}/${d/gg}`); };
 M.decAdd = () => { const m=scLo(99,9999); const a=rnd(10,m)/10, b=rnd(10,m)/10;
   return prob('Decimals', `${a} + ${b} = ?`, num(Math.round((a+b)*10)/10), 'Line up the decimal points.', `${a} + ${b} = ${Math.round((a+b)*10)/10}`); };
-M.round = () => { const n=rnd(1000,sc(50000))/100, places=pick(RK()<=2?[['whole number',0]]:RK()<=4?[['tenth',1],['whole number',0]]:[['tenth',1],['hundredth',2],['whole number',0]]); const ans=Number(n.toFixed(places[1]));
-  return prob('Rounding', `Round ${n} to the nearest ${places[0]}.`, num(ans), 'Look at the digit to the right of the place you are rounding to.', `${n} rounds to ${ans}.`); };
+M.round = () => { const places=pick(RK()<=2?[['whole number',0]]:RK()<=4?[['tenth',1],['whole number',0]]:[['tenth',1],['hundredth',2],['whole number',0]]);
+  const dec=places[1]===2?3:2, unit=Math.pow(10,dec); let k=rnd(10*unit, sc(500)*unit); if(k%10===0) k+=rnd(1,9); const n=(k/unit).toFixed(dec).replace(/0+$/,'');   /* k counts hundredths (or thousandths), so the rounding below is exact */
+  const step=Math.pow(10,dec-places[1]); const ans=Math.floor((k+step/2)/step)/Math.pow(10,places[1]); const next=Math.floor(k/(step/10))%10;
+  return prob('Rounding', `Round ${n} to the nearest ${places[0]}.`, num(ans), 'Look at the digit to the right of the place you are rounding to.', `The next digit is ${next}, so round ${next>=5?'up':'down'}: ${n} rounds to ${ans}.`); };
 M.order = () => { const a=rnd(2,sc(12)), b=rnd(2,sc(9)), c=rnd(2,sc(9));
   return prob('Order of operations', `${a} + ${b} × ${c} = ?`, num(a+b*c), 'Multiply before you add.', `${b} × ${c} = ${b*c}, then ${a} + ${b*c} = ${a+b*c}`); };
 M.order2 = () => { const a=rnd(2,sc(9)), b=rnd(2,sc(9)), c=rnd(2,sc(9));
@@ -920,7 +937,7 @@ M.order2 = () => { const a=rnd(2,sc(9)), b=rnd(2,sc(9)), c=rnd(2,sc(9));
 M.percent = () => { const p=pick(RK()<=2?[10,25,50,100]:RK()<=4?[10,20,25,50,75,5,30]:[5,15,35,45,60,85,12.5,2.5]), n=pick(RK()<=2?[20,40,100,200]:RK()<=4?[20,40,60,80,100,120,200,300]:[160,240,320,480,640,800,1200]);
   return prob('Percents', `What is ${p}% of ${n}?`, num(n*p/100), `${p}% means ${p} out of 100. Multiply ${n} by ${p/100}.`, `${p}% of ${n} = ${n*p/100}`); };
 M.toPercent = () => { const d=pick([2,4,5,10,20,25]), n=rnd(1,d-1);
-  return prob('Fractions to percents', `Write ${n}/${d} as a percent.`, num(n/d*100), `Divide the top by the bottom, then multiply by 100.`, `${n}/${d} = ${n/d*100}%`); };
+  return prob('Fractions to percents', `Write ${n}/${d} as a percent.`, num(n*100/d), `Divide the top by the bottom, then multiply by 100.`, `${n}/${d} = ${n*100/d}%`); };
 M.ratio = () => { const g=rnd(2,6), a=rnd(1,6), b=rnd(1,6); if(a===b) return M.ratio();
   return prob('Ratios', `Simplify the ratio ${a*g}:${b*g}`, txt(`${a/gcd(a,b)}:${b/gcd(a,b)}`), `Divide both sides by their greatest common factor.`, `${a*g}:${b*g} = ${a/gcd(a,b)}:${b/gcd(a,b)}`); };
 M.intAdd = () => { const m=sc(20); const a=rnd(-m,m), b=rnd(-m,m); const op = b<0 ? `− ${-b}` : `+ ${b}`;
@@ -949,30 +966,30 @@ M.mean = () => { const k=rnd(scLo(3,5),scLo(4,8)), base=rnd(2,sc(20)); const arr
   return prob('Mean', `Find the mean of: ${arr.join(', ')}`, num(s/k), 'Add them all, then divide by how many there are.', `${s} ÷ ${k} = ${s/k}`); };
 M.median = () => { const k=pick(RK()<=2?[5]:RK()<=4?[5,7]:[7,9]); const arr=Array.from({length:k},()=>rnd(1,sc(40))); const sorted=arr.slice().sort((a,b)=>a-b);
   return prob('Median', `Find the median of: ${arr.join(', ')}`, num(sorted[(k-1)/2]), 'Put them in order and take the middle one.', `In order: ${sorted.join(', ')}. Middle is ${sorted[(k-1)/2]}.`); };
-M.quad = () => { const m=scLo(4,12); const r1=rnd(-m,m), r2=rnd(-m,m); const b=-(r1+r2), c=r1*r2;
-  const bs = b===0?'' : b>0?` + ${b===1?'':b}x`:` − ${-b===1?'':-b}x`; const cs = c>=0?` + ${c}`:` − ${-c}`;
-  return prob('Quadratics', `Solve: x²${bs}${cs} = 0\n(give both solutions, separated by a comma)`, txt(`${r1},${r2}`,{set:true}), `Find two numbers that multiply to ${c} and add to ${-b}.`, `(x − ${r1})(x − ${r2}) = 0, so x = ${r1} or x = ${r2}`); };
+M.quad = () => { const m=scLo(4,12); const r1=rnd(-m,m); let r2=rnd(-m,m); if(r2===r1) r2 = r1===m ? -m : r1+1; const b=-(r1+r2), c=r1*r2;
+  const bs = b===0?'' : b>0?` + ${b===1?'':b}x`:` − ${-b===1?'':-b}x`; const cs = c===0?'' : c>0?` + ${c}`:` − ${-c}`; const f = r => r===0 ? 'x' : r>0 ? `(x − ${r})` : `(x + ${-r})`;
+  return prob('Quadratics', `Solve: x²${bs}${cs} = 0\n(give both solutions, separated by a comma)`, txt(`${r1},${r2}`,{set:true}), `Find two numbers that multiply to ${c} and add to ${-b}.`, `${f(r1)}${f(r2)} = 0, so x = ${r1} or x = ${r2}`); };
 M.system = () => { const m=sc(9); const x=rnd(-m,m), y=rnd(-m,m);
   return prob('Systems of equations', `x + y = ${x+y}\nx − y = ${x-y}\nFind x.`, num(x), 'Add the two equations together to get rid of y.', `2x = ${2*x}, so x = ${x}`); };
 M.func = () => { const m=rnd(2,scLo(3,9)), b=rnd(-sc(9),sc(9)), x=rnd(-sc(5),sc(8)); const bs=b>=0?`+ ${b}`:`− ${-b}`;
   return prob('Functions', `If f(x) = ${m}x ${bs}, what is f(${x})?`, num(m*x+b), `Replace x with ${x}.`, `${m}(${x}) ${bs} = ${m*x+b}`); };
-M.distribute = () => { const a=rnd(2,sc(7)), b=rnd(1,sc(9)), c=rnd(1,sc(9));
-  return prob('Distributive property', `Expand: ${a}(x + ${b}) − ${c}`, txt(`${a}x+${a*b-c}`.replace('+-','-')), `Multiply ${a} by both terms inside, then combine the constants.`, `${a}x + ${a*b} − ${c} = ${a}x ${a*b-c>=0?'+':'−'} ${Math.abs(a*b-c)}`); };
+M.distribute = () => { const a=rnd(2,sc(7)), b=rnd(1,sc(9)), c=rnd(1,sc(9)), k=a*b-c; const ans = k===0 ? `${a}x` : k>0 ? `${a}x+${k}` : `${a}x-${-k}`;
+  return prob('Distributive property', `Expand and simplify: ${a}(x + ${b}) − ${c}`, txt(ans,{lin:true}), `Multiply ${a} by both terms inside, then combine the constants.`, k===0 ? `${a}x + ${a*b} − ${c} = ${a}x` : `${a}x + ${a*b} − ${c} = ${a}x ${k>0?'+':'−'} ${Math.abs(k)}`); };
 M.linearY = () => { const m=rnd(-sc(4),sc(4))||2, b=rnd(-sc(6),sc(6)), x=rnd(-sc(3),sc(5));
   return prob('Linear equations', `On the line y = ${m}x ${b>=0?'+':'−'} ${Math.abs(b)}, what is y when x = ${x}?`, num(m*x+b), 'Substitute the x value and simplify.', `y = ${m}(${x}) ${b>=0?'+':'−'} ${Math.abs(b)} = ${m*x+b}`); };
 M.time = () => { const h=rnd(1,11), mnt=pick(RK()<=2?[0,30]:RK()<=4?[0,15,30,45]:[0,5,10,20,25,35,40,50,55]), add=pick(RK()<=2?[30,60]:RK()<=4?[15,30,45,60,90]:[25,35,50,70,95,110]);
   const total=h*60+mnt+add; const nh=Math.floor(total/60)%12||12, nm=total%60;
   return prob('Telling time', `It is ${h}:${String(mnt).padStart(2,'0')}. What time will it be in ${add} minutes? (like 3:45)`, txt(`${nh}:${String(nm).padStart(2,'0')}`), 'Count forward in 15-minute jumps.', `${h}:${String(mnt).padStart(2,'0')} + ${add} min = ${nh}:${String(nm).padStart(2,'0')}`); };
 M.money = () => { const items=[['pencil',0.5],['apple',1.25],['juice',2.75],['notebook',3.5],['sticker pack',1.5]]; const a=pick(items), b=pick(items); const total=a[1]+b[1];
-  return prob('Money', `A ${a[0]} costs $${a[1].toFixed(2)} and a ${b[0]} costs $${b[1].toFixed(2)}. How much for both?`, num(total.toFixed(2)), 'Add the dollars, then the cents.', `$${a[1].toFixed(2)} + $${b[1].toFixed(2)} = $${total.toFixed(2)}`); };
+  return prob('Money', `${cap(an(a[0]))} costs $${a[1].toFixed(2)} and ${an(b[0])} costs $${b[1].toFixed(2)}. How much for both?`, num(total.toFixed(2)), 'Add the dollars, then the cents.', `$${a[1].toFixed(2)} + $${b[1].toFixed(2)} = $${total.toFixed(2)}`); };
 M.shape = () => { const s=pick([['triangle',3],['square',4],['pentagon',5],['hexagon',6],['octagon',8]]);
-  return prob('Shapes', `How many sides does a ${s[0]} have?`, num(s[1]), 'Picture the shape and count its edges.', `A ${s[0]} has ${s[1]} sides.`); };
+  return prob('Shapes', `How many sides does ${an(s[0])} have?`, num(s[1]), 'Picture the shape and count its edges.', `${cap(an(s[0]))} has ${s[1]} sides.`); };
 
 const NUMWORDS = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty'];
 M.matchNumWord = () => { const ns=shuffle([...Array(21).keys()]).slice(0,4); return prob('Matching', 'Match each number to its word.', {type:'match', pairs:ns.map(n=>[String(n), NUMWORDS[n]]), answer:'done'}, 'Count on your fingers if it helps.', 'All matched!'); };
 M.matchFacts = (max, op) => { max=sc(max); const pairs=[]; const seen=new Set(); let guard=0; while(pairs.length<4 && guard++<200){ const a=rnd(op==='\u00d7'?2:0,max), b=rnd(op==='\u00d7'?2:0,max); const v= op==='+'?a+b: op==='\u00d7'?a*b: a-b; if(v<0||seen.has(v)) continue; seen.add(v); pairs.push([`${a} ${op} ${b}`, String(v)]); }
   return prob('Matching', 'Match each problem to its answer.', {type:'match', pairs, answer:'done'}, 'Solve the easiest one first and cross it off.', 'All matched!'); };
-M.matchFracPct = () => { const fs=shuffle([['1/2','50%'],['1/4','25%'],['3/4','75%'],['1/5','20%'],['1/10','10%'],['2/5','40%'],['3/5','60%'],['1/3','33%'],['4/5','80%'],['7/10','70%']]).slice(0,4); return prob('Matching', 'Match each fraction to its percent.', {type:'match', pairs:fs, answer:'done'}, 'Divide the top by the bottom, then multiply by 100.', 'All matched!'); };
+M.matchFracPct = () => { const fs=shuffle([['1/2','50%'],['1/4','25%'],['3/4','75%'],['1/5','20%'],['1/10','10%'],['2/5','40%'],['3/5','60%'],['9/10','90%'],['4/5','80%'],['7/10','70%']]).slice(0,4); return prob('Matching', 'Match each fraction to its percent.', {type:'match', pairs:fs, answer:'done'}, 'Divide the top by the bottom, then multiply by 100.', 'All matched!'); };
 
 /* ---------- visual models for K–2 ---------- */
 function tenFrame(a,b){ const cells=[]; for(let i=0;i<10;i++){ const x=8+(i%5)*20, y=8+Math.floor(i/5)*20; const fill = i<a ? 'var(--math)' : i<a+b ? 'var(--stem)' : 'none'; cells.push(`<rect x="${x}" y="${y}" width="18" height="18" rx="3" fill="none" stroke="var(--line)" stroke-width="1.5"/>${fill!=='none'?`<circle cx="${x+9}" cy="${y+9}" r="6.5" fill="${fill}"/>`:''}`); }
@@ -1004,23 +1021,28 @@ const SHAPES = {
 const shapeSvg = (name, extra='') => `<svg viewBox="0 0 100 100" width="150" height="150" fill="var(--accent)" fill-opacity=".25" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round">${SHAPES[name].svg}${extra}</svg>`;
 const SHAPES_K=['circle','triangle','square','rectangle','oval','star'], SHAPES_1=['circle','triangle','square','rectangle','pentagon','hexagon','oval'], SHAPES_2=['triangle','square','rectangle','rhombus','trapezoid','pentagon','hexagon','octagon'];
 M.shapeName = (g) => { const list=g===0?SHAPES_K:g===1?SHAPES_1:SHAPES_2; const s=pick(list);
-  return prob('Shapes', 'What shape is this?', mc(s, shuffle(list.filter(x=>x!==s))), 'Count the sides.', `This is a ${s}.`, {fig:shapeSvg(s), say:'What shape is this?'}); };
+  return prob('Shapes', 'What shape is this?', mc(s, shuffle(list.filter(x=>x!==s))), 'Count the sides.', `This is ${an(s)}.`, {fig:shapeSvg(s), say:'What shape is this?'}); };
 M.shapeSides = (g) => { const list=g<=1?SHAPES_1:SHAPES_2; const s=pick(list.filter(x=>SHAPES[x].sides)); const q=pick(['sides','corners']);
-  return prob('Shapes', `How many ${q} does this shape have?`, num(SHAPES[s][q]), `Touch each ${q.slice(0,-1)} as you count.`, `A ${s} has ${SHAPES[s][q]} ${q}.`, {fig:shapeSvg(s)}); };
+  return prob('Shapes', `How many ${q} does this shape have?`, num(SHAPES[s][q]), `Touch each ${q.slice(0,-1)} as you count.`, `${cap(an(s))} has ${SHAPES[s][q]} ${q}.`, {fig:shapeSvg(s)}); };
 M.shape3d = () => { const items=[['cube','a box or dice'],['sphere','a ball'],['cylinder','a can'],['cone','an ice-cream cone'],['pyramid','the pyramids of Egypt']]; const it=pick(items);
-  return prob('3-D shapes', `Which solid shape looks like ${it[1]}?`, mc(it[0], items.filter(x=>x!==it).map(x=>x[0])), 'Picture the object in your hands.', `${cap(it[1])} is shaped like a ${it[0]}.`); };
+  return prob('3-D shapes', `Which solid shape looks like ${it[1]}?`, mc(it[0], items.filter(x=>x!==it).map(x=>x[0])), 'Picture the object in your hands.', `${cap(it[1])} ${/s of /.test(it[1])?'are':'is'} shaped like a ${it[0]}.`); };
 M.flatOrSolid = () => { const flat=['square','circle','triangle','hexagon','rectangle'], solid=['cube','sphere','cylinder','cone','pyramid']; const isFlat=Math.random()<0.5; const s=pick(isFlat?flat:solid);
   return prob('3-D shapes', `Is a ${s} a flat (2-D) shape or a solid (3-D) shape?`, mc(isFlat?'flat (2-D)':'solid (3-D)', [isFlat?'solid (3-D)':'flat (2-D)']), 'Can you hold it, or only draw it?', `A ${s} is ${isFlat?'flat':'solid'}.`); };
 M.angleType = () => { const t=pick([['acute',35],['right',90],['obtuse',130],['acute',60],['obtuse',150]]); const a=t[1]*Math.PI/180; const x2=(50+42*Math.cos(-a)).toFixed(1), y2=(70+42*Math.sin(-a)).toFixed(1);
   const fig=`<svg viewBox="0 0 100 100" width="150" height="150" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"><line x1="50" y1="70" x2="94" y2="70"/><line x1="50" y1="70" x2="${x2}" y2="${y2}"/>${t[1]===90?'<path d="M60 70 L60 60 L50 60"/>':`<path d="M62 70 A12 12 0 0 0 ${(50+12*Math.cos(-a)).toFixed(1)} ${(70+12*Math.sin(-a)).toFixed(1)}"/>`}</svg>`;
   return prob('Angles', 'What type of angle is this?', mc(t[0], ['acute','right','obtuse','straight'].filter(x=>x!==t[0])), 'Right is a perfect corner, acute is smaller, obtuse is wider.', `${t[1]}° is ${t[0]}.`, {fig}); };
-M.triType = () => { const t=pick([['equilateral','50,10 90,80 10,80'],['isosceles','50,8 80,88 20,88'],['scalene','20,85 95,70 40,15'],['right','15,85 85,85 15,20']]);
-  const fig=`<svg viewBox="0 0 100 100" width="150" height="150" fill="var(--accent)" fill-opacity=".25" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"><polygon points="${t[1]}"/></svg>`;
-  return prob('Triangles', 'What kind of triangle is this?', mc(t[0], ['equilateral','isosceles','scalene','right'].filter(x=>x!==t[0])), 'Equilateral: 3 equal sides. Isosceles: 2 equal. Scalene: none. Right: one square corner.', `This is a ${t[0]} triangle.`, {fig}); };
+M.triType = () => {
+  const lab = (pts, labels) => { const P=pts.split(' ').map(s=>s.split(',').map(Number)); const cx=(P[0][0]+P[1][0]+P[2][0])/3, cy=(P[0][1]+P[1][1]+P[2][1])/3;
+    return labels.map((t,i)=>{ const A=P[i], B=P[(i+1)%3]; let mx=(A[0]+B[0])/2, my=(A[1]+B[1])/2; const dx=mx-cx, dy=my-cy, d=Math.hypot(dx,dy)||1; mx+=dx/d*9; my+=dy/d*9; return '<text x="'+mx.toFixed(1)+'" y="'+(my+3).toFixed(1)+'" font-size="9" text-anchor="middle" fill="var(--ink)" stroke="none" fill-opacity="1" font-family="inherit">'+t+'</text>'; }).join(''); };
+  const draw = (pts, extra) => '<svg viewBox="-10 -4 120 108" width="170" height="153" fill="var(--accent)" fill-opacity=".25" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"><polygon points="'+pts+'"/>'+(extra||'')+'</svg>';
+  if(Math.random()<0.5){ const t=pick([['equilateral','50,10.7 90,80 10,80',['6','6','6'],'All three sides are equal.'],['isosceles','50,8 78,88 22,88',['9','6','9'],'Exactly two sides are equal.'],['scalene','5,80 95,80 30,50',['9','7','4'],'No two sides are equal.']]);
+    return prob('Triangles', 'Look at the side lengths. What kind of triangle is this?', mc(t[0], ['equilateral','isosceles','scalene'].filter(x=>x!==t[0])), 'Equilateral: 3 equal sides. Isosceles: 2 equal sides. Scalene: no equal sides.', `${t[3]} This is ${an(t[0])} triangle.`, {fig:draw(t[1], lab(t[1], t[2]))}); }
+  const t=pick([['acute','50,12 88,84 14,84','','All three angles are smaller than a square corner.'],['right','15,85 85,85 15,25','<path d="M15 75 L25 75 L25 85" fill="none" stroke-width="2"/>','It has one square corner (90°).'],['obtuse','8,80 70,80 92,30','','One angle is wider than a square corner.']]);
+  return prob('Triangles', 'Look at the angles. What kind of triangle is this?', mc(t[0], ['acute','right','obtuse'].filter(x=>x!==t[0])), 'Right: one square corner. Obtuse: one angle wider than a square corner. Acute: all three angles smaller than a square corner.', `${t[3]} This is ${an(t[0])} triangle.`, {fig:draw(t[1], t[2])}); };
 M.missingAngle = () => { const a=rnd(RK()<=2?30:11,RK()<=2?60:89), b=rnd(RK()<=2?30:11,RK()<=2?60:89); return prob('Angles', `A triangle has angles of ${a}° and ${b}°. What is the third angle?`, num(180-a-b), 'The three angles of a triangle add up to 180°.', `180 − ${a} − ${b} = ${180-a-b}°`); };
-M.polyAngles = () => { const p=pick([['pentagon',5],['hexagon',6],['octagon',8],['quadrilateral',4]]); return prob('Polygons', `What is the sum of the interior angles of a ${p[0]}?`, num((p[1]-2)*180), 'Sum = (number of sides − 2) × 180°', `(${p[1]} − 2) × 180 = ${(p[1]-2)*180}°`); };
-M.symmetry = () => { const s=pick([['square',4],['rectangle',2],['equilateral triangle',3],['circle','infinite'],['regular hexagon',6],['isosceles triangle',1]]);
-  return prob('Symmetry', `How many lines of symmetry does a ${s[0]} have?`, mc(String(s[1]), ['0','1','2','3','4','6','infinite'].filter(x=>x!==String(s[1]))), 'A line of symmetry folds the shape onto itself exactly.', `A ${s[0]} has ${s[1]} line${s[1]===1?'':'s'} of symmetry.`); };
+M.polyAngles = () => { const p=pick([['pentagon',5],['hexagon',6],['octagon',8],['quadrilateral',4]]); return prob('Polygons', `What is the sum of the interior angles of ${an(p[0])}?`, num((p[1]-2)*180), 'Sum = (number of sides − 2) × 180°', `(${p[1]} − 2) × 180 = ${(p[1]-2)*180}°`); };
+M.symmetry = () => { const s=pick([['square',4],['rectangle (not a square)',2],['equilateral triangle',3],['circle','infinite'],['regular hexagon',6],['isosceles triangle (not equilateral)',1]]);
+  return prob('Symmetry', `How many lines of symmetry does ${an(s[0])} have?`, mc(String(s[1]), ['0','1','2','3','4','6','infinite'].filter(x=>x!==String(s[1]))), 'A line of symmetry folds the shape onto itself exactly.', `${cap(an(s[0]))} has ${s[1]} line${s[1]===1?'':'s'} of symmetry.`); };
 M.circleArea = () => { const r=pick(RK()<=2?[2,5,10]:RK()<=4?[2,3,4,5,6,7,10]:[1.5,2.5,8,9,12,15]); const q=pick(['area','circumference']); return prob('Circles', `A circle has a radius of ${r}. What is its ${q}? Use 3.14 for π and round to the nearest tenth.`, num(q==='area'?Math.round(3.14*r*r*10)/10:Math.round(2*3.14*r*10)/10), q==='area'?'Area = π × r²':'Circumference = 2 × π × r', q==='area'?`3.14 × ${r}² = ${Math.round(3.14*r*r*10)/10}`:`2 × 3.14 × ${r} = ${Math.round(2*3.14*r*10)/10}`); };
 M.volume = () => { const l=rnd(2,sc(9)),w=rnd(2,sc(9)),ht=rnd(2,sc(9)); return prob('Volume', `A box is ${l} cm long, ${w} cm wide, and ${ht} cm tall. What is its volume in cm³?`, num(l*w*ht), 'Volume = length × width × height', `${l} × ${w} × ${ht} = ${l*w*ht} cm³`); };
 
@@ -1045,11 +1067,11 @@ S.pattern = (g) => {
   if(kind==='arith'){ const st=rnd(2,sc(g<=2?5:12)), start=rnd(1,sc(20)); seq=[0,1,2,3].map(i=>start+st*i); next=start+st*4; hint=`Each number goes up by ${st}.`; }
   else if(kind==='geo'){ const r=pick(RK()<=3?[2,3]:[2,3,4,5]), start=rnd(1,sc(4)); seq=[0,1,2,3].map(i=>start*Math.pow(r,i)); next=start*Math.pow(r,4); hint=`Each number is multiplied by ${r}.`; }
   else if(kind==='square'){ const s=rnd(1,4); seq=[0,1,2,3].map(i=>(s+i)*(s+i)); next=(s+4)*(s+4); hint='These are square numbers.'; }
-  else { let a=rnd(1,3), b=rnd(2,5); seq=[a,b,a+b,a+2*b]; next=2*a+3*b; hint='Each number is the sum of the two before it.'; }
+  else { let a=rnd(1,3), b=rnd(2,5); if(b===a) b++; seq=[a,b,a+b,a+2*b,2*a+3*b]; next=3*a+5*b; hint='Each number is the sum of the two before it.'; }
   return prob('Patterns', `What comes next?\n${seq.join(', ')}, ?`, num(next), hint, `The next number is ${next}.`);
 };
-S.colorPattern = () => { const items=pick([['red','blue'],['circle','square'],['up','down'],['A','B','C']]); const len=rnd(5,7); const seq=Array.from({length:len},(_,i)=>items[i%items.length]);
-  return prob('Patterns', `${seq.join(', ')}, ?`, mc(items[len%items.length], items.filter(x=>x!==items[len%items.length]).concat(['green'])), 'Say the pattern out loud and keep going.', `The pattern repeats: ${items.join(', ')}.`); };
+S.colorPattern = () => { const [items,extra]=pick([[['red','blue'],'green'],[['circle','square'],'triangle'],[['up','down'],'left'],[['A','B','C'],'D']]); const len=rnd(5,7); const seq=Array.from({length:len},(_,i)=>items[i%items.length]);
+  return prob('Patterns', `${seq.join(', ')}, ?`, mc(items[len%items.length], items.filter(x=>x!==items[len%items.length]).concat([extra])), 'Say the pattern out loud and keep going.', `The pattern repeats: ${items.join(', ')}.`); };
 S.oddOne = (g) => {
   const sets = g<=2 ? [['dog','cat','cow','car'],['red','blue','green','chair'],['apple','banana','grape','hammer'],['1','3','5','8']]
     : g<=5 ? [['square','triangle','circle','cube'],['Mars','Earth','Jupiter','Moon'],['2','4','6','9'],['lion','tiger','leopard','eagle'],['spoon','fork','knife','plate']]
@@ -1073,8 +1095,8 @@ S.convert = (g) => {
   return prob('Units & conversions', `How many ${it[0]}?`, num(it[1]), 'Think about the unit you know, then scale it.', it[2]); };
 S.estimate = (g) => { const hi=sc(g<=5?99:999); const a=rnd(18,hi), b=rnd(18,hi); const ra=Math.round(a/10)*10, rb=Math.round(b/10)*10;
   const est=ra+rb; return prob('Estimation', `Estimate ${a} + ${b} by rounding each number to the nearest ten first.`, num(est), `${a} rounds to ${ra} and ${b} rounds to ${rb}.`, `${ra} + ${rb} = ${est}`); };
-S.robot = (g) => { const n=scLo(2,6); const moves=Array.from({length:n},()=>[pick(['up','down']),rnd(1,sc(g<=2?3:6))]); const pos=moves.reduce((p,m)=>p+(m[0]==='up'?m[1]:-m[1]),0);
-  return prob('Logic', `A robot starts at 0. It moves ${moves.map(m=>`${m[0]} ${m[1]}`).join(', then ')}. Where is it now? (negative means below 0)`, num(pos), 'Up adds, down subtracts.', `It ends at ${pos}.`); };
+S.robot = (g) => { const n=scLo(2,6); let pos=0; const moves=[]; for(let i=0;i<n;i++){ let dir=pick(['up','down']), k=rnd(1,sc(g<=2?3:6)); if(g<=2){ if(pos<1) dir='up'; if(dir==='down') k=Math.min(k,pos); } pos += dir==='up' ? k : -k; moves.push([dir,k]); }
+  return prob('Logic', `A robot starts at 0. It moves ${moves.map(m=>`${m[0]} ${m[1]}`).join(', then ')}. Where is it now?${g<=2?'':' (negative means below 0)'}`, num(pos), 'Up adds, down subtracts.', `It ends at ${pos}.`); };
 S.balance = (g) => { const k=rnd(2,g<=2?3:5), n=k*rnd(2,4);
   return prob('Reasoning', `${k} apples weigh the same as 1 melon. How many melons weigh the same as ${n} apples?`, num(n/k), `Group the apples in sets of ${k}.`, `${n} ÷ ${k} = ${n/k} melons`); };
 S.wordProb = (g) => {
@@ -1086,7 +1108,7 @@ S.code = (g) => { const start=rnd(1,sc(5)), step=rnd(2,sc(4)), loops=scLo(2,7); 
 S.venn = () => { const total=rnd(20,sc(40)), a=rnd(8,sc(18)), b=rnd(8,sc(18)), both=rnd(2,Math.min(a,b)-1); const neither=total-(a+b-both); if(neither<0) return S.venn();
   return prob('Reasoning', `In a class of ${total}, ${a} play soccer, ${b} play chess, and ${both} play both. How many play neither?`, num(neither), 'Soccer + chess counts the “both” kids twice.', `${a} + ${b} − ${both} = ${a+b-both} play something, so ${neither} play neither.`); };
 S.probability = () => { const r=rnd(1,sc(6)), b=rnd(1,sc(6)); const g=gcd(r,r+b);
-  return prob('Probability', `A bag has ${r} red marbles and ${b} blue marbles. What is the probability of picking red? (as a fraction)`, txt(`${r/g}/${(r+b)/g}`), 'Favorable outcomes over total outcomes.', `${r}/${r+b} = ${r/g}/${(r+b)/g}`); };
+  return prob('Probability', `A bag has ${r} red marble${r===1?'':'s'} and ${b} blue marble${b===1?'':'s'}. What is the probability of picking red? (as a fraction)`, txt(`${r/g}/${(r+b)/g}`,{eq:true}), 'Favorable outcomes over total outcomes.', `${r}/${r+b} = ${r/g}/${(r+b)/g}`); };
 
 
 /* ---------- states: tests, links, and fact questions ---------- */
@@ -1136,13 +1158,13 @@ const PASSAGES = [
   {t:'The Lost Mitten', p:'Ben lost his blue mitten at the park. His hand was cold. He looked under the slide. He looked by the swings. Then he saw a dog running with something blue. “Hey!” Ben said. The dog dropped the mitten and wagged its tail. Ben laughed and put it on.',
    q:[['What did Ben lose?','a mitten',['a hat','a ball','a shoe']],['Who had the mitten?','a dog',['a cat','his sister','a bird']],['Where did Ben look first?','under the slide',['by the swings','in the car','at home']]]},
   {t:'Bath Time for Rex', p:'Rex did not like baths. When Mom turned on the water, Rex hid under the bed. Nina found him. She put a toy duck in the tub. Rex sniffed the duck. He stepped in. Splash! Soon Rex was clean and Nina was all wet.',
-   q:[['Where did Rex hide?','under the bed',['in the tub','in the yard','behind the door']],['What made Rex get in the tub?','a toy duck',['a treat','a ball','a song']],['Who got wet at the end?','Nina',['Mom','Rex only','Dad']]]},
+   q:[['Where did Rex hide?','under the bed',['in the tub','in the yard','behind the door']],['What made Rex get in the tub?','a toy duck',['a treat','a ball','a song']],['Who was “all wet” at the end?','Nina',['Mom','Dad','Grandma']]]},
   {t:'The Big Red Bus', p:'Every morning a big red bus stops at the corner. Jamal climbs the steps and says hi to the driver, Ms. Lee. He sits by the window. He counts the dogs he sees. Today he counted five dogs and one cat. School is only four stops away.',
    q:[['Who drives the bus?','Ms. Lee',['Jamal','Mom','Mr. Green']],['How many dogs did Jamal count today?','five',['four','one','ten']],['Where does Jamal sit?','by the window',['by the driver','in the back','on the floor']]]},
  ],
  [ // 3-5
   {t:'The Lighthouse Keeper', p:'For forty years, Elena climbed the 112 steps of the lighthouse every evening. Her job was simple but important: light the lamp so ships could find the rocky coast in the dark. Storms were the hardest nights. Rain hammered the glass and wind shook the tower, but Elena never missed a night. When the lighthouse was finally automated, the town held a parade in her honor. Elena said she would miss the stairs most of all.',
-   q:[['What was Elena’s main job?','to light the lamp for ships',['to count the stairs','to fix boats','to predict storms']],['Why were storms the hardest nights?','The rain and wind made the climb difficult.',['Ships stopped coming.','The lamp would not light.','She was afraid of the dark.']],['What does “automated” most likely mean?','run by a machine instead of a person',['painted a new color','closed forever','made taller']]]},
+   q:[['What was Elena’s main job?','to light the lamp for ships',['to count the stairs','to fix boats','to predict storms']],['Why were storms the hardest nights?','Rain hammered the glass and wind shook the tower.',['Ships stopped coming.','The lamp would not light.','She was afraid of the dark.']],['What does “automated” most likely mean?','run by a machine instead of a person',['painted a new color','closed forever','made taller']]]},
   {t:'How Bees Help', p:'Bees do more than make honey. When a bee lands on a flower to drink nectar, pollen sticks to its fuzzy body. At the next flower, some pollen rubs off. This is called pollination, and it is how many plants make seeds and fruit. Apples, almonds, and blueberries all depend on bees. Without pollinators, grocery stores would have far fewer fruits and vegetables. That is why many farmers plant wildflowers near their fields.',
    q:[['What is pollination?','moving pollen from one flower to another',['making honey','planting seeds','drinking nectar']],['Why do farmers plant wildflowers near fields?','to attract bees that pollinate crops',['to sell the flowers','to keep deer away','to make the fields pretty']],['Which food depends on bees, according to the passage?','almonds',['rice','bread','potatoes']]]},
   {t:'The Robot Contest', p:'Jalen’s robot was supposed to follow a black line across the gym floor. In practice it worked perfectly. On contest day, it drove straight into the wall. Jalen wanted to quit, but his teammate Priya noticed something: the gym lights were much brighter than the classroom lights. The robot’s sensor was confused by the glare. They taped a small shade over the sensor, tried again, and the robot crossed the finish line.',
@@ -1160,7 +1182,7 @@ const PASSAGES = [
   {t:'The Invention Nobody Wanted', p:'In 1968, a chemist at an adhesives company was trying to create a super-strong glue. Instead he produced a weak one that stuck lightly and peeled off without leaving a mark. For years the company saw no use for it. Then a colleague, frustrated that paper bookmarks kept falling out of his choir hymnal, coated them with the weak glue. The sticky bookmark worked beautifully, and the company eventually turned the idea into a product that now sells in the billions. The lesson, the inventor later said, was not to throw away a result just because it answered a question you had not asked.',
    q:[['What was the chemist originally trying to make?','a very strong glue',['a bookmark','a hymnal','a weak glue']],['What problem led to the product’s real use?','Bookmarks kept falling out of a hymnal.',['The glue was too strong.','The company needed money.','Paper was too expensive.']],['Which statement best captures the author’s main point?','Unexpected results can still be valuable.',['Strong glue is better than weak glue.','Chemists should not make mistakes.','Singing in a choir leads to inventions.']]]},
   {t:'The Marathon Volunteer', p:'Ruth had run the city marathon eleven times, so standing at mile 22 handing out cups of water felt strange at first. By the third hour she understood something she had never noticed as a runner: the people who looked the strongest at mile 22 were rarely the fastest. They were the ones who had slowed down early, run their own race, and still had something left. The fastest were often walking by now, faces pale, pride gone. When a young man stopped to ask her how far was left, she lied a little and said, “Less than you think.” He smiled and kept going.',
-   q:[['What did Ruth notice from the water station?','Runners who paced themselves early finished strongest.',['The fastest runners always won.','Mile 22 was the easiest part.','Volunteers run faster than racers.']],['Why did Ruth tell the young man “Less than you think”?','to encourage him to keep going',['because she did not know the distance','to make him stop','because she was tired of questions']],['What is the passage mainly about?','the value of pacing and perspective',['how to organize a marathon','the dangers of running','Ruth’s eleven marathons']]]},
+   q:[['What did Ruth notice from the water station?','Runners who slowed down early looked the strongest late in the race.',['The fastest runners always won.','Mile 22 was the easiest part.','Volunteers run faster than racers.']],['Why did Ruth tell the young man “Less than you think”?','to encourage him to keep going',['because she did not know the distance','to make him stop','because she was tired of questions']],['What is the passage mainly about?','the value of pacing and perspective',['how to organize a marathon','the dangers of running','Ruth’s eleven marathons']]]},
  ]];
 const VOCAB = [
   [['big','large',['tiny','slow','wet']],['happy','glad',['sad','cold','tall']],['fast','quick',['slow','soft','old']],['little','small',['huge','red','loud']],['start','begin',['stop','sleep','fall']],['shout','yell',['whisper','run','hide']],['look','see',['hear','eat','jump']],['cold','chilly',['hot','sweet','dark']],['tiny','very small',['huge','blue','slow']],['angry','mad',['glad','tall','wet']],['noisy','loud',['quiet','soft','cold']],['finish','end',['start','go','run']]],
@@ -1193,11 +1215,29 @@ const SIGHT_LEVELS = [SIGHT.pre, SIGHT.primer, SIGHT.first, SIGHT.second];
 const SIGHT_FOR = g => { if(g>1) return SIGHT_BY_GRADE(g); const r=RK(); return r<=2 ? SIGHT_LEVELS[g] : r===3 ? SIGHT_BY_GRADE(g) : [...SIGHT_LEVELS[g+1], ...SIGHT_LEVELS[g+2]]; };
 /* K-1: shorter words to clap at low levels, longer ones at high levels */
 const SYL_OK = g => { if(g>=2) return x=>true; const r=RK(); const lo = r>=4 ? 2 : 1; const hi = r>=4 ? 4 : r===3 ? (g===0?3:4) : (g===0?2:3); return x => x[1]>=lo && x[1]<=hi; };
-const PICWORDS = [['\ud83d\udc31','cat'],['\ud83d\udc36','dog'],['\u2600\ufe0f','sun'],['\ud83c\udf4e','apple'],['\ud83d\udc1f','fish'],['\ud83c\udf33','tree'],['\ud83d\ude97','car'],['\ud83c\udfe0','house'],['\ud83d\udc37','pig'],['\ud83d\udc38','frog'],['\ud83c\udf1f','star'],['\ud83d\udc1d','bee'],['\ud83c\udf82','cake'],['\ud83d\udc2e','cow'],['\ud83d\udea2','boat'],['\ud83d\udc0d','snake'],['\ud83e\udd5a','egg'],['\ud83c\udf3b','flower'],['\ud83d\udc1b','bug'],['\ud83d\udcda','book'],['\ud83c\udf19','moon'],['\ud83d\udc00','mouse'],['\ud83e\udd8b','butterfly'],['\ud83c\udf4c','banana']];
+const PICWORDS = [['\ud83d\udc31','cat'],['\ud83d\udc36','dog'],['\u2600\ufe0f','sun'],['\ud83c\udf4e','apple'],['\ud83d\udc1f','fish'],['\ud83c\udf33','tree'],['\ud83d\ude97','car'],['\ud83c\udfe0','house'],['\ud83d\udc37','pig'],['\ud83d\udc38','frog'],['\ud83c\udf1f','star'],['\ud83d\udc1d','bee'],['\ud83c\udf82','cake'],['\ud83d\udc2e','cow'],['\u26f5','boat'],['\ud83d\udc0d','snake'],['\ud83e\udd5a','egg'],['\ud83c\udf3b','flower'],['\ud83d\udc1c','ant'],['\ud83d\udcda','book'],['\ud83c\udf19','moon'],['\ud83d\udc2d','mouse'],['\ud83e\udd8b','butterfly'],['\ud83c\udf4c','banana']];
 
 const R = {};
+/* Where each passage answer comes from: [words copied from the passage, optional note] */
+const EVID = {
+ 'What color was the kite?':['Max had a red kite.'], 'Where did the kite fly?':['It flew over the tall tree.'], 'How did Max feel?':['He laughed. It was the best day.'],
+ 'Who planted the seeds with Lily?':['Lily and her dad planted seeds in the garden.'], 'What did Lily see on day six?':['On day six, she saw a tiny green leaf.'], 'What grew in the garden?':['Soon the garden was full of beans.'],
+ 'Why was school closed?':['Everything was white! School was closed.','White outside means snow.'], 'What did they use for the snowman’s nose?':['They gave it a carrot nose.'], 'Who helped Sam build the snowman?':['He made a snowman with his sister.'],
+ 'What did Ben lose?':['Ben lost his blue mitten at the park.'], 'Who had the mitten?':['Then he saw a dog running with something blue.'], 'Where did Ben look first?':['He looked under the slide.'],
+ 'Where did Rex hide?':['Rex hid under the bed.'], 'What made Rex get in the tub?':['She put a toy duck in the tub. Rex sniffed the duck. He stepped in.'], 'Who was “all wet” at the end?':['Soon Rex was clean and Nina was all wet.'],
+ 'Who drives the bus?':['Jamal climbs the steps and says hi to the driver, Ms. Lee.'], 'How many dogs did Jamal count today?':['Today he counted five dogs and one cat.'], 'Where does Jamal sit?':['He sits by the window.'],
+ 'What was Elena’s main job?':['Her job was simple but important: light the lamp so ships could find the rocky coast in the dark.'], 'Why were storms the hardest nights?':['Rain hammered the glass and wind shook the tower, but Elena never missed a night.'], 'What does “automated” most likely mean?':['When the lighthouse was finally automated, the town held a parade in her honor. Elena said she would miss the stairs most of all.','Her nightly climb to light the lamp was over, which fits a machine doing the job.'],
+ 'What is pollination?':['At the next flower, some pollen rubs off. This is called pollination'], 'Why do farmers plant wildflowers near fields?':['Without pollinators, grocery stores would have far fewer fruits and vegetables. That is why many farmers plant wildflowers near their fields.','The flowers bring in bees, and the bees pollinate the crops.'], 'Which food depends on bees, according to the passage?':['Apples, almonds, and blueberries all depend on bees.'],
+ 'What caused the robot to fail at first?':['The robot’s sensor was confused by the glare.'], 'What is the main lesson of the story?':['Jalen wanted to quit, but his teammate Priya noticed something','Finding the cause is what let them fix it.'], 'How did they fix the robot?':['They taped a small shade over the sensor, tried again, and the robot crossed the finish line.'],
+ 'What did Dana see next to Jupiter?':['Last week Dana spotted Jupiter and four tiny dots beside it. “Those are moons,” Mr. Torres said.'], 'Why did Dana write the date in her notebook?':['Dana wrote the date in her notebook. She liked knowing that someone four hundred years ago had looked up and seen exactly what she saw.','The passage does not say this in so many words; it is the choice that fits best.'], 'How does Dana feel at the end of the passage?':['She liked knowing that someone four hundred years ago had looked up and seen exactly what she saw.'],
+ 'Why do leaves look green in summer?':['other colors that were hiding in the leaf all along','The green chlorophyll covers the yellow and orange until it fades.'], 'Which colors were in the leaf all along?':['other colors that were hiding in the leaf all along, yellow and orange, finally show'], 'What is different about red?':['some trees make new red pigment in the fall'],
+ 'What was the strongest argument for replacing the bridge?':['could not carry the fire department’s new ladder truck, which would have to detour eleven minutes around the river','Supporters of the new bridge pointed to response times.'], 'What did the council finally decide?':['the council voted to replace the bridge but delay construction until a federal grant application was answered'], 'What does the mayor’s quote suggest about the decision?':['“It is not the fastest path,” said the mayor, “but it is the one we can afford.”'],
+ 'Why can’t satellites gather this data?':['satellites only observe the surface'], 'What trend did Dr. Okafor observe?':['Dr. Okafor measures oxygen levels and finds them falling in the deep water compared with records from twenty years ago.'], 'The phrase “the ocean breathes more slowly” is an example of':['“The ocean breathes more slowly when it warms,” she explains.','An ocean does not really breathe. The phrase describes it as if it were a living thing.'],
+ 'What was the chemist originally trying to make?':['a chemist at an adhesives company was trying to create a super-strong glue'], 'What problem led to the product’s real use?':['frustrated that paper bookmarks kept falling out of his choir hymnal'], 'Which statement best captures the author’s main point?':['not to throw away a result just because it answered a question you had not asked'],
+ 'What did Ruth notice from the water station?':['the people who looked the strongest at mile 22 were rarely the fastest. They were the ones who had slowed down early, run their own race, and still had something left.'], 'Why did Ruth tell the young man “Less than you think”?':['she lied a little and said, “Less than you think.” He smiled and kept going.'], 'What is the passage mainly about?':['By the third hour she understood something she had never noticed as a runner','Watching from the side showed her what pacing does.'],
+};
 R.passage = (g) => { let b=band(g); try{ if(kidDefaults(who()).level==='gentle' && g>0 && Math.random()<0.6) b=band(g-1); }catch(e){} const P=pick(PASSAGES[b]); const q=pick(P.q);
-  return prob('Reading comprehension', q[0], mc(q[1], q[2]), 'Look back at the passage; the answer is in there.', `The passage says: ${q[1].replace(/[.!?]$/,'')}.`, {passage:`${P.t}\n\n${P.p}`}); };
+  return prob('Reading comprehension', q[0], mc(q[1], q[2]), 'Look back at the passage; the answer is in there.', EVID[q[0]] ? `From the passage: “${EVID[q[0]][0]}”${EVID[q[0]][1]?' '+EVID[q[0]][1]:''}` : '', {passage:`${P.t}\n\n${P.p}`}); };
 R.synonym = (g) => { const v=pick(VOCAB[band(g)]);
   return prob('Vocabulary', `Which word means about the same as “${v[0]}”?`, mc(v[1], v[2]), `Try putting each choice in a sentence instead of “${v[0]}”.`, `“${v[0]}” means ${v[1]}.`); };
 R.antonym = (g) => { const v=pick(ANTONYM[band(g)]);
@@ -1206,18 +1246,27 @@ R.grammar = (g) => { const q=pick(GRAMMAR[band(g)]);
   return prob('Grammar', q[0], mc(q[1], q[2]), 'Read each choice out loud and listen for what sounds right.', `Correct: ${q[1]}`); };
 R.rhyme = () => { const r=pick(RHYME); const ans=pick(r[1]);
   return prob('Rhyming', `Which word rhymes with “${r[0]}”?`, mc(ans, r[2]), 'Rhyming words end with the same sound.', `“${ans}” rhymes with “${r[0]}”.`); };
-R.letter = () => { const w=pick(LETTER); const ds=shuffle(LETTER.filter(x=>x[1]!==w[1])).slice(0,3).map(x=>x[1]);
+R.letter = () => { const w=pick(LETTER); const ds=shuffle(LETTER.filter(x=>x[1]!==w[1] && !('ck'.includes(w[1]) && 'ck'.includes(x[1])))).slice(0,3).map(x=>x[1]);
   return prob('Letter sounds', `What letter does “${w[0]}” start with?`, mc(w[1], ds), `Say “${w[0]}” slowly and listen to the first sound.`, `“${w[0]}” starts with ${w[1]}.`); };
 R.syllables = (g) => { const words = g<=2 ? SYL_K2.filter(SYL_OK(g)) : [['computer',3],['dictionary',4],['music',2],['watermelon',4],['strength',1],['volcano',3],['imagination',5]]; const w=pick(words);
   return prob('Syllables', `How many syllables are in “${w[0]}”?`, num(w[1]), 'Clap once for each beat as you say the word.', `“${w[0]}” has ${w[1]} syllable${w[1]>1?'s':''}.`); };
-R.sightHear = (g) => { const list=SIGHT_FOR(g); const w=pick(list); const ds=shuffle(list.filter(x=>x!==w)).slice(0,3);
+/* words that sound alike are never offered against each other in "tap the word you hear" */
+const SOUND_ALIKE = [['to','too','two'],['for','four'],['there','their'],['by','buy'],['know','no'],['right','write'],['ate','eight'],['red','read'],['one','won'],['our','are'],['see','sea'],['here','hear'],['be','bee'],['new','knew'],['would','wood'],['its','it’s'],['your','you’re']];
+const soundsLike = (a,b) => SOUND_ALIKE.some(gp=>gp.includes(String(a).toLowerCase()) && gp.includes(String(b).toLowerCase()));
+/* other real words the same letters can spell also count as right when unscrambling */
+const SAME_LETTERS = 'tea ear era tub ton net urn yam ash form cloud evil vile veil spot pots tops post dear dare sign node ward peek nerve won sheet cone thaw dose genre girth bets fats hits dire mace tow aids fro nope rove chum malls halls tarts evens lance toady whit egos clod peels elapse asleep hewn ewer teak nay sue'.split(' ');
+const letterKey = w => w.toLowerCase().split('').sort().join('');
+let ANAGRAMS = null;
+const anagramsOf = w => { if(!ANAGRAMS){ ANAGRAMS={}; [...new Set([...Object.values(SIGHT).flat(), ...SAME_LETTERS])].forEach(x=>{ if(/^[a-z]+$/i.test(x)) (ANAGRAMS[letterKey(x)]=ANAGRAMS[letterKey(x)]||[]).push(x.toLowerCase()); }); } return [...new Set(ANAGRAMS[letterKey(w)]||[])].filter(x=>x!==w.toLowerCase()); };
+R.sightHear = (g) => { const list=SIGHT_FOR(g); const w=pick(list); const ds=shuffle(list.filter(x=>x!==w && !soundsLike(x,w))).slice(0,3);
   return prob('Sight words', `\ud83d\udd0a Tap the word you hear.\n(Tap the speaker to hear it again.)`, mc(w, ds), `Listen for the first sound. The word is “${w}”.`, `The word was “${w}”.`, {say:w, sayWord:w, listen:true, noChoices:true, k:w}); };
-R.sightSpell = (g) => { const list=SIGHT_FOR(g).filter(w=>w.length>=3 && (g>2 || /^[a-z]+$/.test(w))); const w=pick(list); let s=w; for(let i=0;i<6 && s===w;i++) s=shuffle(w.split('')).join(''); if(s===w) s=w.slice(1)+w[0];
+R.sightSpell = (g) => { const list=SIGHT_FOR(g).filter(w=>w.length>=3 && (g>2 ? /^[a-z]+$/i.test(w) : /^[a-z]+$/.test(w))); const w=pick(list); let s=w; for(let i=0;i<6 && s===w;i++) s=shuffle(w.split('')).join(''); if(s===w) s=w.slice(1)+w[0];
   if(g<=2) return prob('Sight words', 'Tap the letters to spell the word you hear.', txt(w), `It starts with “${w[0]}”.`, `The word is “${w}”.`, {say:w, sayWord:w, listen:true, spell:true, tiles:s.split(''), k:w});
-  return prob('Sight words', `Unscramble these letters to spell a word:\n${s.split('').join('  ')}`, txt(w), `It starts with “${w[0]}”.`, `The word is “${w}”.`, {say:w, giant:false}); };
+  { const others=anagramsOf(w); return prob('Sight words', `Unscramble these letters to spell a word:\n${s.split('').join('  ')}`, txt(w, others.length?{alts:[w,...others]}:{}), `It starts with “${w[0]}”.`, `The word is “${w}”.`, {say:w, giant:false}); } };
 R.matchPic = () => { const ps=shuffle(PICWORDS).slice(0,4); return prob('Matching', 'Match each picture to its word.', {type:'match', pairs:ps.map(x=>[x[0],x[1]]), answer:'done'}, 'Say the word for each picture.', 'All matched!'); };
 R.matchRhyme = () => { const rs=shuffle(RHYME).slice(0,4); return prob('Matching', 'Match the words that rhyme.', {type:'match', pairs:rs.map(r=>[r[0], pick(r[1])]), answer:'done'}, 'Rhyming words end with the same sound.', 'All matched!'); };
-R.matchSyn = (g) => { const vs=shuffle(VOCAB[band(g)]).slice(0,4); return prob('Matching', 'Match each word to its meaning.', {type:'match', pairs:vs.map(v=>[v[0],v[1]]), answer:'done'}, 'Start with the pair you are surest about.', 'All matched!'); };
+const SYN_CLASH = [['little','tiny'],['enormous','gigantic']]; /* pairs whose meanings would fit each other in a match */
+R.matchSyn = (g) => { const vs=[]; shuffle(VOCAB[band(g)]).forEach(v=>{ if(vs.length<4 && !vs.some(u=>SYN_CLASH.some(c=>c.includes(u[0]) && c.includes(v[0])))) vs.push(v); }); return prob('Matching', 'Match each word to its meaning.', {type:'match', pairs:vs.map(v=>[v[0],v[1]]), answer:'done'}, 'Start with the pair you are surest about.', 'All matched!'); };
 R.matchAnt = (g) => { const vs=shuffle(ANTONYM[band(g)]).slice(0,4); return prob('Matching', 'Match each word to its opposite.', {type:'match', pairs:vs.map(v=>[v[0],v[1]]), answer:'done'}, 'Opposites are the other extreme.', 'All matched!'); };
 const SPELL = {"0": [["cat", "The cat is on the mat."], ["dog", "My dog can run fast."], ["sun", "The sun is hot."], ["hat", "I have a red hat."], ["pig", "The pig is pink."], ["bed", "I sleep in my bed."], ["red", "The apple is red."], ["run", "I like to run."], ["big", "That is a big box."], ["cup", "Fill the cup with milk."], ["map", "Look at the map."], ["ten", "I have ten toes."], ["sit", "Please sit down."], ["hot", "The soup is hot."], ["bug", "A bug is on the leaf."]], "1": [["ship", "The ship sails on the sea."], ["chin", "He has a cut on his chin."], ["fish", "The fish swims in the pond."], ["that", "I want that one."], ["frog", "The frog can jump."], ["stop", "Stop at the red light."], ["jump", "Can you jump high?"], ["hand", "Raise your hand."], ["bath", "I take a bath at night."], ["duck", "The duck says quack."], ["sing", "Let us sing a song."], ["black", "The cat is black."], ["much", "Thank you very much."], ["when", "When can we go?"], ["with", "Come with me."], ["went", "We went to the park."]], "2": [["cake", "We ate cake at the party."], ["bike", "I ride my bike to school."], ["home", "It is time to go home."], ["cute", "The puppy is cute."], ["rain", "The rain made puddles."], ["play", "Let us play outside."], ["feet", "My feet are cold."], ["read", "I like to read books."], ["boat", "The boat is on the lake."], ["snow", "The snow is white."], ["night", "The stars come out at night."], ["light", "Turn on the light."], ["green", "The grass is green."], ["sleep", "I need to sleep."], ["these", "These shoes are new."], ["those", "Those birds are loud."], ["could", "I could not see."], ["would", "Would you like some?"]], "3": [["first", "I was first in line."], ["girl", "The girl has a kite."], ["turn", "It is your turn."], ["corn", "We ate corn for dinner."], ["start", "The race will start soon."], ["shout", "Please do not shout."], ["house", "My house is blue."], ["coin", "I found a coin."], ["boy", "The boy kicked the ball."], ["jumped", "The frog jumped into the pond."], ["running", "The dog is running."], ["stopped", "The bus stopped at the corner."], ["babies", "The babies are sleeping."], ["foxes", "Two foxes ran into the woods."], ["because", "I wore a coat because it was cold."], ["friend", "She is my best friend."], ["again", "Please read it again."], ["people", "Many people came to the show."], ["laugh", "The joke made me laugh."], ["write", "I will write a letter."]], "4": [["their", "They put on their coats."], ["there", "Put the box over there."], ["they're", "They're going to the park."], ["weather", "The weather is sunny today."], ["whether", "I don't know whether it will rain."], ["unhappy", "The lost puppy was unhappy."], ["careful", "Be careful on the stairs."], ["quickly", "She ran quickly to the door."], ["beautiful", "What a beautiful sunset."], ["important", "It is important to be kind."], ["different", "Each snowflake is different."], ["through", "We walked through the forest."], ["thought", "I thought about my answer."], ["enough", "Do we have enough chairs?"], ["eight", "A spider has eight legs."], ["neighbor", "Our neighbor has a garden."], ["believe", "I believe you."], ["surprise", "The party was a surprise."], ["tomorrow", "We have a test tomorrow."], ["heard", "I heard a strange noise."]], "5": [["probably", "It will probably rain."], ["especially", "I like fruit, especially grapes."], ["environment", "We should protect the environment."], ["temperature", "The temperature dropped tonight."], ["vacation", "We went to the beach on vacation."], ["discussion", "We had a discussion in class."], ["invisible", "The ink was invisible."], ["disappear", "The magician made the coin disappear."], ["knowledge", "Reading builds knowledge."], ["science", "Science is my favorite subject."], ["island", "The island is surrounded by water."], ["muscle", "Your heart is a muscle."], ["calendar", "Mark the date on the calendar."], ["restaurant", "We ate dinner at a restaurant."], ["library", "I borrowed a book from the library."], ["answer", "Write your answer on the line."], ["separate", "Keep the eggs separate."], ["special", "Today is a special day."]], "6": [["necessary", "Water is necessary for life."], ["definitely", "I will definitely be there."], ["embarrass", "Please don't embarrass me."], ["rhythm", "The song has a fast rhythm."], ["conscience", "My conscience told me to tell the truth."], ["occurrence", "Snow is a rare occurrence here."], ["accommodate", "The hotel can accommodate fifty guests."], ["privilege", "Voting is a privilege."], ["recommend", "I recommend this book."], ["mischievous", "The mischievous kitten hid my sock."], ["perseverance", "Perseverance helped her finish the race."], ["government", "The government passed a new law."], ["beginning", "This is the beginning of the story."], ["achievement", "Graduating was a big achievement."], ["conscious", "She was conscious of the time."], ["exaggerate", "Don't exaggerate the story."], ["independent", "He is an independent thinker."], ["maintenance", "The car needs maintenance."], ["millennium", "A millennium is a thousand years."], ["occasionally", "We occasionally eat out."], ["parallel", "The two lines are parallel."], ["possession", "The ball is in our possession."], ["schedule", "Check the schedule for the bus."], ["guarantee", "I guarantee you will like it."], ["immediately", "Come here immediately."], ["receive", "Did you receive my letter?"], ["vacuum", "Please vacuum the rug."], ["weird", "That was a weird dream."]]};
 R.spell = (g) => {
@@ -1315,9 +1364,9 @@ SC.planets = () => { const P=['Mercury','Venus','Earth','Mars','Jupiter','Saturn
 SC.state = () => { const items=[['ice','solid'],['steam','gas'],['juice','liquid'],['rock','solid'],['air','gas'],['honey','liquid'],['oxygen','gas'],['a wooden block','solid']]; const it=pick(items);
   return prob('States of matter', `Is ${it[0]} a solid, a liquid, or a gas?`, mc(it[1], ['solid','liquid','gas']), 'Solids keep their shape, liquids pour, gases spread out.', `${cap(it[0])} is a ${it[1]}.`); };
 SC.classify = () => { const items=[['whale','mammal'],['frog','amphibian'],['snake','reptile'],['eagle','bird'],['shark','fish'],['bat','mammal'],['turtle','reptile'],['salamander','amphibian'],['penguin','bird'],['dolphin','mammal']]; const it=pick(items);
-  return prob('Animal groups', `A ${it[0]} is which kind of animal?`, mc(it[1], ['mammal','reptile','bird','fish','amphibian'].filter(x=>x!==it[1])), 'Think about fur, feathers, scales, or wet skin.', `A ${it[0]} is a ${it[1]}.`); };
-SC.temp = () => { const items=[['water freezes',0],['water boils',100],['a normal human body is about',37]]; const it=pick(items);
-  return prob('Temperature', `In Celsius, at what temperature does ${it[0]}? (°C)`, num(it[1]), 'Zero is freezing, one hundred is boiling.', `${cap(it[0])} at ${it[1]} °C.`); };
+  return prob('Animal groups', `${cap(an(it[0]))} is which kind of animal?`, mc(it[1], ['mammal','reptile','bird','fish','amphibian'].filter(x=>x!==it[1])), 'Think about fur, feathers, scales, or wet skin.', `${cap(an(it[0]))} is ${an(it[1])}.`); };
+SC.temp = () => { const items=[['At what temperature does water freeze, in degrees Celsius?',0,'It is where the Celsius scale starts.','Water freezes at 0 °C.'],['At what temperature does water boil at sea level, in degrees Celsius?',100,'It is a round number.','Water boils at 100 °C at sea level.'],['What is normal human body temperature, to the nearest degree Celsius?',37,'It is between 35 and 40.','Normal body temperature is about 37 °C.']]; const it=pick(items);
+  return prob('Temperature', it[0], num(it[1]), it[2], it[3]); };
 
 
 SC.fma = () => { const m=pick([2,4,5,10,20,50]), a=pick([2,3,4,5,10]); const q=pick(['F','a','m']);
@@ -2071,6 +2120,8 @@ const store = {
 let data = store.load();
 if(!data.kidModeSet){ data.kidMode=1; data.kidModeSet=1; }
 let prefs = Object.assign({student:'', grade:3, subject:'math', mode:'practice', count:10, focus:'all', autoRead:false, fx:true, autoNext:true, easy:false, builtin:true, sound:true}, store.prefs());
+/* the old home-screen Auto-next switch became the Next question setting */
+if(data.pace===undefined){ data.pace = prefs.autoNext===false ? 0 : 3; if(prefs.autoNext===false){ prefs.autoNext=true; store.save(data); store.savePrefs(prefs); } }
 let session = null, timerId = null, parentUnlocked = false;
 const who = () => prefs.student || 'Guest';
 
@@ -2185,7 +2236,7 @@ function streak(name){ const d=data.daily[name]||{}; const goal=data.goal||10; l
 function reviewList(name){ return data.review[name]||(data.review[name]=[]); }
 function dueReviews(name, sub){ const now=Date.now(); return reviewList(name).filter(r=>r.due<=now && (!sub || r.sub===sub)); }
 function addReview(p){ const list=reviewList(who()); if(list.some(r=>r.p.prompt===p.prompt && (r.p.say||'')===(p.say||'') && (r.p.k||'')===(p.k||''))) return;
-  const copy={topic:p.topic,prompt:p.prompt,type:p.type,choices:p.choices,answer:p.answer,hint:p.hint,explain:p.explain,passage:p.passage,src:p.src,set:p.set,giant:p.giant,pairs:p.pairs,say:p.say,fig:p.fig,fact:p.fact,noChoices:p.noChoices,listen:p.listen,lang:p.lang,spell:p.spell,sayWord:p.sayWord,speech:p.speech,acc:p.acc,alts:p.alts,choiceLang:p.choiceLang,easy:p.easy,k:p.k,chtml:p.chtml,csay:p.csay,grid:p.grid,tiles:p.tiles,tap:p.tap,nocap:p.nocap,fallback:p.fallback,eq:p.eq};
+  const copy={topic:p.topic,prompt:p.prompt,type:p.type,choices:p.choices,answer:p.answer,hint:p.hint,explain:p.explain,passage:p.passage,src:p.src,set:p.set,giant:p.giant,pairs:p.pairs,say:p.say,fig:p.fig,fact:p.fact,noChoices:p.noChoices,listen:p.listen,lang:p.lang,spell:p.spell,sayWord:p.sayWord,speech:p.speech,acc:p.acc,alts:p.alts,eq:p.eq,lin:p.lin,choiceLang:p.choiceLang,easy:p.easy,k:p.k,chtml:p.chtml,csay:p.csay,grid:p.grid,tiles:p.tiles,tap:p.tap,nocap:p.nocap,fallback:p.fallback};
   list.push({p:copy, sub:subOf(p), grade:prefs.grade, stage:0, due:Date.now()+DAY}); if(list.length>200) list.splice(0, list.length-200); }
 
 /* ---------- stars, badges, effects ---------- */
@@ -2502,6 +2553,8 @@ $('#breakSelect').onchange=e=>{ data.breakMin=Number(e.target.value); store.save
 $('#lessonSelect').onchange=e=>{ data.lessonsOn=Number(e.target.value); store.save(data); };
 $('#kidModeSelect').onchange=e=>{ data.kidMode=Number(e.target.value); data.kidModeSet=1; store.save(data); };
 $('#keypadSelect').onchange=e=>{ data.keypad=e.target.value; store.save(data); };
+$('#confirmSelect').onchange=e=>{ data.confirm=Number(e.target.value); store.save(data); };
+$('#paceSelect').onchange=e=>{ data.pace=Number(e.target.value); store.save(data); };
 $('#stateSelect').onchange=e=>{ data.state=e.target.value; store.save(data); Object.keys(topicCache).forEach(k=>delete topicCache[k]); };
 
 /* ---------- in-app dialogs (browser pop-ups are blocked in the hosted page) ---------- */
@@ -2604,8 +2657,11 @@ $('#readBtn').onclick=speakCurrent;
 $('#toVoices').onclick=()=>{ pickVoice(); renderVoices(); show('voiceScr'); };
 $('#voiceHome').onclick=goHome;
 $('#autoReadBtn').onclick=()=>{ prefs.autoRead=!prefs.autoRead; persist(); renderHome(); };
-$('#autoNextBtn').onclick=()=>{ prefs.autoNext=!prefs.autoNext; persist(); renderHome(); };
+
 let autoNextTimer=null;
+const PACES=[0,2,3,5,8];
+const paceSec = () => PACES.includes(data.pace) ? data.pace : 3;                       // seconds a right answer stays up; 0 = wait for a tap
+const oneTap = () => !data.confirm || !!(session && session.mode==='sprint');  // false = pick an answer, then tap Check
 function cancelAutoNext(){ clearTimeout(autoNextTimer); autoNextTimer=null; }
 
 /* ---------- navigation ---------- */
@@ -2658,7 +2714,7 @@ function renderHome(){
   $('#stickyInfo').textContent = `${who()} · Grade ${GRADE_LABEL(prefs.grade)} · ${SUBJECTS[prefs.subject].label} · ${prefs.mode==='quiz'?prefs.count+'-question quiz':prefs.mode==='sprint'?'Sprint':'Practice'}`;
   $('#stickyStart').disabled=capReached(); $('#stickyStart').textContent = prefs.mode==='quiz'?'Start quiz':prefs.mode==='sprint'?'Start sprint':'Start';
   $('#autoReadBtn').textContent = `🔊 Auto-read: ${prefs.autoRead?'on':'off'}`;
-  $('#autoNextBtn').textContent = `⏭ Auto-next after correct answers: ${prefs.autoNext?'on':'off'}`;
+
   $('#easyBtn').textContent = `Aa Easy-read text: ${prefs.easy?'on':'off'}`;
   $('#soundBtn').textContent = `🔔 Sounds: ${prefs.sound?'on':'off'}`;
   renderNudge(); renderCap();
@@ -2744,7 +2800,7 @@ function startSession(mode){
 function fmtTime(ms){ const s=Math.ceil(ms/1000); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
 function nextProblem(){
   let p; const r=session.queue.shift();
-  if(r){ fixSlope(r.p); p=Object.assign({}, r.p, {review:r, sub:r.sub}); if((r.sub!==prefs.subject && prefs.subject!=='mix') || r.grade!==prefs.grade) p.topic=`${r.p.topic} (${SUBJECTS[r.sub].label}, grade ${GRADE_LABEL(r.grade)})`; }
+  if(r){ fixSaved(r.p); p=Object.assign({}, r.p, {review:r, sub:r.sub}); if((r.sub!==prefs.subject && prefs.subject!=='mix') || r.grade!==prefs.grade) p.topic=`${r.p.topic} (${SUBJECTS[r.sub].label}, grade ${GRADE_LABEL(r.grade)})`; }
   else p=makeProblem(session.gens, session.seen);
   session.current=p; session.answered=false; session.selected=null; session.qStart=Date.now(); session.retry=false;
   if(data.breakMin>0 && !session.breakShown && Date.now()-session.start > data.breakMin*60000){ session.breakShown=true; const bn=$('#goalBanner'); bn.textContent=`☕ You’ve been at it ${data.breakMin} minutes — good time for a break.`; bn.className='banner on'; setTimeout(()=>bn.className='banner', 8000); }
@@ -2768,14 +2824,14 @@ function nextProblem(){
       const cols = p.grid || ((pics || (prefs.grade<=1 && short)) ? (p.choices.length===3 ? 3 : 2) : 0);
       if(cols) ch.classList.add(cols===3?'grid3':'grid2'); if(pics) ch.classList.add('pic'); if(cols && !pics && p.choices.some(c=>[...String(c)].length>4)) ch.classList.add('words');
       p.choices.forEach(c=>{ const b=document.createElement('button'); b.className='choice'; b.dataset.v=c; if(p.chtml && p.chtml[c]) b.innerHTML=p.chtml[c]; else b.textContent=c; if(p.csay && p.csay[c]) b.setAttribute('aria-label', p.csay[c]);
-      b.onclick=()=>{ if(session.answered) return; session.selected=c; [...ch.children].forEach(x=>x.setAttribute('aria-pressed', x===b)); if(session.mode!=='quiz') check(); }; ch.appendChild(b); }); }
+      b.onclick=()=>{ if(session.answered) return; session.selected=c; [...ch.children].forEach(x=>x.setAttribute('aria-pressed', x===b)); { const fb=$('#qFeedback'); if(fb.classList.contains('pickfirst')){ fb.className='feedback'; fb.textContent=''; } } if(session.mode!=='quiz' && oneTap()) check(); }; ch.appendChild(b); }); }
   else if(p.type==='match'){ iw.hidden=true; renderMatch(p, ch); }
   else if(tilesWanted(p)){ iw.hidden=true; renderTiles(p); }
   else { iw.hidden=false; inp.inputmode = (p.type==='num' && !String(p.answer).startsWith('-')) ? 'decimal' : 'text'; renderKeypad(p); inp.placeholder = p.type==='num'?'Type a number':'Type your answer'; setTimeout(()=>inp.focus(),50); }
   { const ab=$('#accentBar'); if(p.lang==='es' && p.type==='text'){ ab.hidden=false; ab.innerHTML=''; ['á','é','í','ó','ú','ñ','ü'].forEach(c=>{ const b=document.createElement('button'); b.type='button'; b.textContent=c; b.onclick=()=>{ if(session.answered) return; const i2=$('#qInput'); i2.value+=c; i2.focus(); }; ab.appendChild(b); }); } else ab.hidden=true; }
   $('#qHint').className='hint'; $('#qHint').textContent=p.hint||'';
   $('#qFeedback').className='feedback'; $('#qFeedback').innerHTML='';
-  $('#hintBtn').hidden = (m==='quiz'||m==='sprint'); $('#checkBtn').textContent='Check'; $('#checkBtn').hidden = p.type==='match' || (p.type==='mc' && m!=='quiz') || !$('#keypad').hidden;
+  $('#hintBtn').hidden = (m==='quiz'||m==='sprint'); $('#checkBtn').textContent='Check'; $('#checkBtn').hidden = p.type==='match' || (p.type==='mc' && m!=='quiz' && oneTap()) || !$('#keypad').hidden;
   maybeLesson(p);
   const lessonUp=$('#overlay').classList.contains('on'), canSpeak=('speechSynthesis' in window);
   if(isListenQ(p)){ if(!canSpeak || speechDead) listenFallback(p); if(canSpeak && !lessonUp) setTimeout(()=>{ if(session && session.current===p && !session.answered) speakCurrent(); },300); }
@@ -2787,7 +2843,7 @@ function renderTiles(p){ const box=$('#tileBox'), slots=$('#tileSlots'), tray=$(
   const sync=()=>{ $('#qInput').value=filled.map(b=>b.dataset.ch).join(''); [...slots.children].forEach((s,i)=>{ s.textContent=filled[i]?filled[i].dataset.ch:''; s.classList.toggle('full', !!filled[i]); }); };
   for(let i=0;i<n;i++){ const s=document.createElement('button'); s.type='button'; s.className='tslot'; s.setAttribute('aria-label','Letter '+(i+1)); s.onclick=()=>{ if(session.answered || !filled[i]) return; const b=filled.splice(i,1)[0]; b.classList.remove('used'); b.disabled=false; sync(); }; slots.appendChild(s); }
   p.tiles.forEach(chr=>{ const b=document.createElement('button'); b.type='button'; b.className='tile2'; b.textContent=chr; b.dataset.ch=chr;
-    b.onclick=()=>{ if(session.answered || filled.length>=n) return; filled.push(b); b.classList.add('used'); b.disabled=true; SFX.tick(); sync(); if(filled.length===n && session.mode!=='quiz') setTimeout(()=>{ if(session && session.current===p && !session.answered && filled.length===n) check(); }, 450); }; tray.appendChild(b); });
+    b.onclick=()=>{ if(session.answered || filled.length>=n) return; filled.push(b); b.classList.add('used'); b.disabled=true; SFX.tick(); sync(); if(filled.length===n && session.mode!=='quiz' && oneTap()) setTimeout(()=>{ if(session && session.current===p && !session.answered && filled.length===n) check(); }, 450); }; tray.appendChild(b); });
   session.tileReset=()=>{ filled.splice(0).forEach(b=>{ b.classList.remove('used'); b.disabled=false; }); sync(); };
   sync(); }
 function nudgeTiles(){ const box=$('#tileBox'); box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); }
@@ -2823,7 +2879,7 @@ $('#qInput').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefa
 $('#checkBtn').onclick=()=>{ if(session.answered) advance(); else check(); };
 function check(){
   const p=session.current; const given = (p.type==='mc'||p.type==='match') ? session.selected : $('#qInput').value;
-  if(given===null || given===undefined || String(given).trim()===''){ if(session.tileReset) nudgeTiles(); else if(p.type!=='mc') $('#qInput').focus(); return; }
+  if(given===null || given===undefined || String(given).trim()===''){ if(session.tileReset) nudgeTiles(); else if(p.type!=='mc') $('#qInput').focus(); else { const fb=$('#qFeedback'); if(!fb.textContent){ fb.className='feedback retry pickfirst'; fb.textContent='Pick an answer first.'; if(autoReadOn()) speak('Pick an answer first.', fb); } } return; }
   if(session.tileReset && [...String(given)].length<[...p.answer].length){ nudgeTiles(); return; }
   const ok = p.type==='match' ? (session.matchMisses||0)<=2 : isRight(p, given);
   if(!ok && !session.retry && p.type!=='match' && (session.mode==='practice'||session.mode==='review')){
@@ -2865,7 +2921,12 @@ function check(){
   const last = (session.mode==='quiz'||session.mode==='review') && session.idx+1>=session.total;
   $('#checkBtn').textContent = last ? 'See results' : 'Next';
   $('#checkBtn').focus();
-  if(ok && prefs.autoNext && !last && !(p.explain && session.mode==='practice' && p.type==='match')){ let n=3; const btn=$('#checkBtn'); btn.textContent='Next →'; const tick=()=>{ btn.textContent=`Next → (${n})`; if(n--<=0){ cancelAutoNext(); if(session&&session.answered) advance(); return; } autoNextTimer=setTimeout(tick,400); }; cancelAutoNext(); autoNextTimer=setTimeout(tick,500); }
+  if(ok && paceSec()>0 && !last && !(p.explain && session.mode==='practice' && p.type==='match')){ let n=paceSec(); const btn=$('#checkBtn'); const cur=p;
+    const tick=()=>{ autoNextTimer=null; if(!session || session.current!==cur || !session.answered) return;
+      if($('#overlay').classList.contains('on')){ autoNextTimer=setTimeout(tick,400); return; }   // a badge or message is up: the count waits for it
+      if(n<=0){ advance(); return; }
+      btn.textContent=`Next → (${n})`; n--; autoNextTimer=setTimeout(tick,1000); };
+    cancelAutoNext(); tick(); }
 }
 function advance(){
   cancelAutoNext();
@@ -3045,7 +3106,7 @@ $('#goalSelect').onchange=e=>{ data.goal=Number(e.target.value); store.save(data
 let openSetups=new Set();
 function renderParent(){
   document.querySelectorAll('details.setup[open]').forEach(d=>openSetups.add(d.dataset.kid));
-  $('#pinBox').hidden=true; $('#parentBox').hidden=false; $('#goalSelect').value=String(data.goal||10); $('#kidModeSelect').value=String(data.kidMode||0); $('#keypadSelect').value=data.keypad||'auto'; $('#stateSelect').value=data.state||''; $('#capSelect').value=String(data.cap||0); $('#breakSelect').value=String(data.breakMin??15); $('#lessonSelect').value=String(data.lessonsOn??1);
+  $('#pinBox').hidden=true; $('#parentBox').hidden=false; $('#goalSelect').value=String(data.goal||10); $('#kidModeSelect').value=String(data.kidMode||0); $('#keypadSelect').value=data.keypad||'auto'; $('#stateSelect').value=data.state||''; $('#capSelect').value=String(data.cap||0); $('#breakSelect').value=String(data.breakMin??15); $('#lessonSelect').value=String(data.lessonsOn??1); $('#confirmSelect').value=String(data.confirm?1:0); $('#paceSelect').value=String(paceSec());
   const names=['Guest', ...data.students].filter(n=> n!=='Guest' || data.daily.Guest || data.history.some(h=>h.s==='Guest'));
   const wrap=$('#parentCards'); wrap.innerHTML='';
   if(!names.length){ wrap.innerHTML='<div class="empty">No activity yet.</div>'; return; }
@@ -3079,7 +3140,7 @@ function offlineText(){ const ios=/iPad|iPhone|iPod/.test(navigator.userAgent) |
   if(offlineState==='ready') return ['✈️ Ready for airplane mode', ios && !alone ? 'Saved for this Safari tab. On an iPad, also tap Share, then Add to Home Screen, and open the new icon once while online. The icon keeps its own saved copy.' : 'A copy is saved on this device. It opens with no internet.'];
   if(offlineState==='saving') return ['⏳ Saving a copy for airplane mode', 'Stay online for a few seconds while the app saves itself.'];
   return ['🌐 This link needs internet', 'This address cannot open without internet. For airplane mode, host the app on GitHub Pages and add it to the Home Screen, or use Download app and open the saved file.']; }
-const APP_VERSION='December 17, 2026';
+const APP_VERSION='December 25, 2026';
 function renderOffline(){ try{ const [t,d]=offlineText(); const f=$('#footNote'); if(f) f.textContent=`${t}. Scores save on this device.`; const n=$('#offlineNote'); if(n) n.textContent=`${t}. ${d} App version: ${APP_VERSION}.`; const tag=$('#offlineTag'); if(tag) tag.textContent=offlineState==='ready'||offlineState==='local'?'✈️ Ready':offlineState==='saving'?'⏳ Saving':'🌐 Online only'; const det=$('#offlineDetail'); if(det) det.textContent=`${d} App version: ${APP_VERSION}.`; }catch(e){} }
 if(SW_OK){ try{ checkOffline().then(renderOffline);
   navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(()=>{ let n=0; const tick=async()=>{ await checkOffline(); renderOffline(); if(offlineState!=='ready' && n++<40) setTimeout(tick,1500); }; tick(); }).catch(async()=>{ await checkOffline(); if(offlineState!=='ready') offlineState='online'; renderOffline(); }); }catch(e){ offlineState='online'; } }
